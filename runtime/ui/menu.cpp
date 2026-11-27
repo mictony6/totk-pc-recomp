@@ -747,6 +747,7 @@ static void tab_screen(float scale) {
     static const UiTextId surf_refl[] = {UI_MENU_REFLECTIONS_OFF, UI_MENU_SURFACE_REFLECTIONS_SOFT,
                                          UI_MENU_SURFACE_REFLECTIONS_SHARP};
     opt_choice("TOTK_SURFACE_REFLECTIONS", UI_MENU_SURFACE_REFLECTIONS, surf_refl, 3, UI_MENU_SURFACE_REFLECTIONS_DESC);
+    opt_slider("TOTK_SSR_DIST", UI_MENU_SSR_DIST, 30, 150, UI_MENU_SSR_DIST_DESC, 10, "%.0f m");
     row_ao();
     row_light_normals();
     row_light_full();

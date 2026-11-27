@@ -214,6 +214,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                          "reflection more on rougher surfaces, Sharp mirrors on every smooth one. "
                                          "Applies at once.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Soft", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Sharp",
+    [UI_MENU_SSR_DIST] = "Reflection distance",
+    [UI_MENU_SSR_DIST_DESC] = "How far a reflection reaches, in metres; reflections fade out over the last 40 %. "
+                              "Farther costs more GPU time, and only what is on screen can be reflected. "
+                              "Applies at once.",
     [UI_MENU_REFLECTIONS_OFF] = "Off",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
@@ -790,6 +794,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                          "сильнее размывают отражение на шероховатых поверхностях, «Резкие» дают "
                                          "зеркало на каждой гладкой. Действует сразу.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Мягкие", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Резкие",
+    [UI_MENU_SSR_DIST] = "Дальность отражений",
+    [UI_MENU_SSR_DIST_DESC] = "Как далеко достают отражения, в метрах; на последних 40 % они затухают. "
+                              "Дальше — больше работы для видеокарты, и отразиться может только то, что на экране. "
+                              "Применяется сразу.",
     [UI_MENU_REFLECTIONS_OFF] = "Выкл.",
     [UI_MENU_SHADOW_RANGE] = "Дальность каскадов теней",
     [UI_MENU_SHADOW_RANGE_DESC] = "Отодвигает границы, за которыми тени становятся мягче (в игре 20, 40, 80 и 160 м). "
@@ -1733,6 +1741,10 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                                          "o reflexo nas superfícies mais ásperas, Nítido espelha em toda superfície "
                                          "lisa. Vale na hora.",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "Suave", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "Nítido",
+    [UI_MENU_SSR_DIST] = "Distância dos reflexos",
+    [UI_MENU_SSR_DIST_DESC] = "Até onde um reflexo alcança, em metros; os reflexos somem nos últimos 40 %. "
+                              "Mais longe custa mais à GPU, e só o que está na tela pode ser refletido. "
+                              "Aplica na hora.",
     [UI_MENU_REFLECTIONS_OFF] = "Desligado",
     [UI_MENU_PCSS] = "Sombras suaves",
     [UI_MENU_PCSS_DESC] = "Sombras do sol nítidas onde um objeto toca o chão e mais suaves quanto mais longe a sombra "
@@ -2427,6 +2439,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_SURFACE_REFLECTIONS_DESC] = "同样作用于光滑表面：抛光石材、冰、金属。“柔和”在较粗糙的表面上让倒影更模糊，"
                                          "“锐利”让每个光滑表面都像镜子。立即生效。",
     [UI_MENU_SURFACE_REFLECTIONS_SOFT] = "柔和", [UI_MENU_SURFACE_REFLECTIONS_SHARP] = "锐利",
+    [UI_MENU_SSR_DIST] = "反射距离",
+    [UI_MENU_SSR_DIST_DESC] = "反射能达到的距离（米）；在最后 40% 的距离内逐渐淡出。"
+                              "越远越耗 GPU，且只有屏幕上的内容才能被反射。立即生效。",
     [UI_MENU_REFLECTIONS_OFF] = "关闭",
     [UI_MENU_PCSS] = "柔和阴影",
     [UI_MENU_PCSS_DESC] = "物体接触地面处的太阳阴影锐利，阴影投得越远越柔和（PCSS）。0 保留游戏自身的过滤。",

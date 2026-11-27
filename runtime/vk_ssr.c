@@ -1,5 +1,5 @@
 // Screen-space reflections (TOTK_WATER_REFLECTIONS: off, natural, clear; TOTK_SURFACE_REFLECTIONS: off, soft, sharp;
-// both read at each present): the world mirrored on TotK's water and on its smooth surfaces. What reflects, the ray
+// TOTK_SSR_DIST, the longest ray in metres; all read at each present): the world mirrored on TotK's water and on its smooth surfaces. What reflects, the ray
 // and its limits: runtime/shaders/ssr.comp.
 //
 // Where it runs: at the point of the contact shadows (vk_contact.c), which follows the frame for both: after the pass
@@ -29,13 +29,14 @@
 #include "ssr_spv.h"
 
 #define MIPS 4u          // the copy's levels: full size and three blurred ones
-#define STEPS 48.0f      // even steps of RAY_M / STEPS along the ray in view space (shaders/ssr.comp)
+#define STEP_M 1.25f     // the length of one even step along the ray in view space (shaders/ssr.comp)
+#define MIN_STEPS 48.0f  // a short ray keeps at least this many, so its steps get finer
 #define NEAR_M 0.1f      // rays stop 1.5 x this far in front of the camera
-#define RAY_M 60.0f    // the longest ray, in metres; reflections fade out over its last 40 %
 
 static struct {
     int ok;                      // -1 not built, 0 failed, 1 ready
     int water, surf, debug;      // the settings as of the last present (vk_ssr_frame): 0 off, 1 natural / soft, 2 clear / sharp
+    float ray_m;                 // TOTK_SSR_DIST: the longest ray, in metres; reflections fade out over its last 40 %
     int logged_water, logged_surf;
     int no_gbuf;                 // the G-buffer lacked target 0 or 3: logged once
     VkDescriptorSetLayout dsl;
@@ -61,6 +62,8 @@ void vk_ssr_frame(void) {
     S.surf = choice("TOTK_SURFACE_REFLECTIONS", "soft", "sharp");
     const char *d = cfg_get("TOTK_SSR_DEBUG");   // 1: what reflects (water magenta, surfaces cyan); 2: the reflections alone
     S.debug = d && *d ? atoi(d) : 0;
+    int m = cfg_int("TOTK_SSR_DIST");
+    S.ray_m = (float)(m < 30 ? 30 : m > 150 ? 150 : m);
 }
 
 int vk_ssr_wanted(void) { return S.ok != 0 && (S.water || S.surf); }
@@ -258,9 +261,12 @@ void vk_ssr_exec(VkExec *ex, const VkExecJob *j) {
                                                                : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                        .pImageInfo = infos[i]};
     float noise = vk_dlaa_resolving() ? (float)fmod((double)(S.runs % 64) * 0.6180339887, 1.0) : 0.0f;
+    // The march's cost grows with the ray: steps stay STEP_M long, so a longer ray is not coarser (and still sees thin
+    // objects), and a ray under MIN_STEPS * STEP_M gets finer steps instead of fewer.
+    float ray_m = S.ray_m, steps = fmaxf(MIN_STEPS, ceilf(ray_m / STEP_M));
     float pc[24] = {j->pc[0], j->pc[1], j->pc[2], NEAR_M,
                     (float)w, (float)h, 1.0f / (float)k->w, 1.0f / (float)k->h,
-                    STEPS, (float)S.debug, noise, RAY_M,
+                    steps, (float)S.debug, noise, ray_m,
                     water ? 1.0f : 0.0f, 0.02f, water == 2 ? 0.1f : 0.3f, 12.0f,
                     surf ? 1.0f : 0.0f, 0.5f, 0.04f, (float)last,
                     surf == 1 ? 0.15f : 0.0f, water == 2 ? 0.8f : 1.5f, 0, 0};

@@ -57,7 +57,7 @@ static const char *const known[] = {
     "RESTART_WAIT", "ROMFS", "ROMFS_INDEX", "ROMFS_MMAP", "ROMFS_MODS", "ROMFS_PATCHES", "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RSTICK_DEADZONE",
     "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SAVE_PROFILE", "SHADER_CACHE", "SHADER_MEMO", "SHADOW", "SHADOW_BLUR", "SHADOW_DEFER",
     "SHADOW_RANGE", "SHADOW_RES", "SHADOW_SCALE", "SHADOW_SNAP", "SHARED_FONTS", "SHARPNESS", "SHOTS", "SHOTS_CROP", "SHOTS_DIR", "SHOTS_FULL",
-    "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPLIT_DRAWS", "SPLIT_US", "SSR_DEBUG", "STICK_DEADZONE", "STICK_SENS", "SURFACE_REFLECTIONS", "SWKBD_ANSWER", "SWKBD_TEST", "SYNC_AHEAD",
+    "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPLIT_DRAWS", "SPLIT_US", "SSR_DEBUG", "SSR_DIST", "STICK_DEADZONE", "STICK_SENS", "SURFACE_REFLECTIONS", "SWKBD_ANSWER", "SWKBD_TEST", "SYNC_AHEAD",
     "TEST_OOM", "TEST_PAD", "TEST_PREPARE_SHADERS", "TEX_ALIAS", "TEX_BLOCK_MIB", "TEX_HEAP_EXTRA_MB", "TEX_MEMO", "TEX_RELEASED_MIB",
     "TEX_VRAM_PRESSURE", "TIMER_1MS", "TRACE", "TXD_TRANSPOSE", "UBO_SNAPSHOT", "UB_OVERLAY", "UB_OVERLAY_OUT", "UNDERWATER_DEBUG",
     "UNDERWATER_UPSAMPLE", "UPSCALER", "VB_USED", "VK_DYN_A2C", "VK_DYN_VERTEX", "VK_NO_FLOAT64", "VK_PRESENT", "VK_RECORDER", "VK_SSBO_ALIGN",
@@ -88,7 +88,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"DEVICE_PROFILE", "display"}, {"ASSUME_FOCUS", "display"},
     {"DISCORD_RPC", "discord"}, {"DISCORD_APP_ID", "discord"}, {"DISCORD_IMAGE", "discord"},
     {"SHADOW_SCALE", "display"}, {"SHADOW_RANGE", "display"}, {"CONTACT_SHADOWS", "display"},
-    {"WATER_REFLECTIONS", "display"}, {"SURFACE_REFLECTIONS", "display"},
+    {"WATER_REFLECTIONS", "display"}, {"SURFACE_REFLECTIONS", "display"}, {"SSR_DIST", "display"},
     {"PCSS", "display"},
     {"AA", "display"}, {"AO", "display"}, {"AO_STRENGTH", "display"}, {"AO_RADIUS", "display"}, {"AO_FOLIAGE", "display"}, {"AO_GRASS", "display"}, {"AO_LIGHT", "display"}, {"AO_CHAR", "display"}, {"AO_CREASE", "display"}, {"AO_TILT", "display"}, {"AO_MICRO", "display"}, {"LIGHT_NORMALS", "display"},
     {"EFFECTS_UPSAMPLE", "display"},
@@ -173,6 +173,7 @@ static const CfgMeta metas[] = {
     {"SHADOW_RANGE", "100", "50..400", RESTART}, {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c
     {"SURFACE_REFLECTIONS", "off", "off|soft|sharp", LIVE},
+    {"SSR_DIST", "60", "30..150", LIVE},   // vk_ssr.c: the longest reflection ray, metres
     {"PCSS", "0", "0..200", LIVE},
     // Game
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE}, {"FPS60", "1", "0|1", LIVE}, {"FRAME_QUEUE", "0", "0|1", LIVE},
