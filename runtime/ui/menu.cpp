@@ -233,6 +233,11 @@ static void make_context(void) {
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     io.BackendPlatformName = "totk_menu";
+    // Dear ImGui 1.91.9 NavUpdateWindowing: the gamepad's window-select button (FaceLeft, our Y) arms the Alt-tap layer
+    // toggle without naming its key, so NavWindowingToggleKey keeps its initial ImGuiKey_None; a keyboard key while Y
+    // is held then makes it test IsKeyReleased(ImGuiKey_None), whose assert aborts the game. ImGui only ever overwrites
+    // this key with Left or Right Alt, so starting it at a real key keeps that test valid.
+    GImGui->NavWindowingToggleKey = ImGuiKey_GamepadFaceLeft;
     style_init(g_base_style);
     ImGui::GetStyle() = g_base_style;
     g_ctx_ok = 1;
