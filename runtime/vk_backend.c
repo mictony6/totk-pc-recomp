@@ -345,6 +345,7 @@ void gfx_exit_log(void) {
     rec_check_log();
     vk_mem_shadow_read_log();
     vk_texture_eager_log();
+    vk_mem_verify_log();
     vk_ahead_log_final();
     vk_ahead_log_guards();
     vk_counter_log();
