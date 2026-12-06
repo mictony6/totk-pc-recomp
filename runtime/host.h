@@ -284,6 +284,20 @@ int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, 
                                                            // Pack/Actor/PlayerCamera.pack.zs with the camera speeds
                                                            // multiplied, malloc'd; 0 = factor 1 or cannot (logged)
 void cam_pack_served(void);                                // romfs.c serves the multiplied pack
+// ---- photo quality (photo_quality.c): TOTK_PHOTO_HQ
+int photo_hq_wanted(void);                                 // the camera's photos may take 1 MiB (else 64 KiB)
+int photo_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
+                                                           // Pack/Bootup.Nin_NX_NVN.pack.zs with the photo size limit
+                                                           // raised, malloc'd; 0 = off or cannot (logged)
+// ---- pack members (pack_edit.c)
+int pack_u32(const uint8_t *p, size_t n, size_t off, uint32_t *v);   // the u32 at p[off], 0 when out of p[0..n)
+int pack_sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);
+                                                           // SARC member `name` of p[0..n): start and size; 0 = none
+int pack_edit(const void *in, size_t n, const char *pack, const void *zsdic, size_t zsdic_n, const char *member,
+              int (*edit)(uint8_t *p, size_t n, void *ctx), void *ctx, const char *what, const char *keeps, void **out,
+              size_t *out_n);                              // pack `in` with `member` changed by edit (in place, same
+                                                           // size), compressed again with pack.zsdic, malloc'd; 0 when
+                                                           // it cannot or edit returns 0 (logged as `what`: ..., keeps)
 // ---- game resolution (resolution.c): TOTK_OUTPUT_RES, TOTK_RENDER_SCALE
 uint64_t res_heap_extra_bytes(void);                       // added to the application pool (mem_init), 2 MiB steps
 uint64_t res_heap_extra_kib(void);                         // added to the HeapDef texture heap and its parent; 0 = none

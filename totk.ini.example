@@ -419,6 +419,10 @@
 # are in the profile folder itself; a name = the folder users/<name> in the profile folder (created on first use). The
 # menu's Profiles tab lists, creates and switches profiles. Read at start.
 # save_profile =
+# Camera photos (and Hyrule Compendium photos) may take 1 MiB instead of the game's 64 KiB, so the game saves them at
+# about 95 % JPEG quality instead of 40 to 90 %: no blocks around edges, grass and fur. They stay 1280x720. 0 = the
+# game's limit. Read at start.
+# photo_hq = 1
 
 [input]
 # Gamepad motion controls (0 = off) and vibration (0 = off).
