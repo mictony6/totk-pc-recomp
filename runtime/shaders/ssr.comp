@@ -123,12 +123,17 @@ vec4 reflection(ivec2 q, vec2 fp) {
     // thickness behind the surface it found; otherwise the ray went behind a foreground object and marches on. The
     // earlier march, in screen space with a thickness that grew along the ray, accepted hits far behind objects, and
     // they jumped as the ripples and the camera moved: the reflections stretched out and snapped back.
+    // The first NEAR_M of the ray go in short steps: a thin object just above the surface (a weapon on Link's back, a
+    // hand, grass) is a few centimetres thick, and with the long steps only the pixels whose offset happened to land on
+    // it found it, so its reflection was a dotted strip. Past NEAR_M the long steps resume.
+    const float NEAR_M = 2.4, NEAR_STEP = 0.15;
     float steps = max(pc.ray.x, 1.0), step_len = pc.ray.w / steps;
-    float t_prev = 0.0, t = step_len * ign(fp), th = 0.0;
+    float t_prev = 0.0, t = NEAR_STEP * ign(fp), th = 0.0;
     bool hit = false;
     vec3 sh = vec3(0.0);
-    for (int i = 0; i < int(steps); i++) {
-        t += step_len;
+    for (int i = 0; i < int(steps) + int(NEAR_M / NEAR_STEP); i++) {
+        t += t < NEAR_M ? NEAR_STEP : step_len;
+        if (t > pc.ray.w + step_len) break;   // the ray's length
         vec3 pt = p + r * t;
         if (-pt.z < pc.proj.w * 1.5) break;   // at the camera
         vec3 s = to_screen(pt);
