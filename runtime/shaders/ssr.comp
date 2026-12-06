@@ -125,8 +125,10 @@ vec4 reflection(ivec2 q, vec2 fp) {
     // they jumped as the ripples and the camera moved: the reflections stretched out and snapped back.
     // The first NEAR_M of the ray go in short steps: a thin object just above the surface (a weapon on Link's back, a
     // hand, grass) is a few centimetres thick, and with the long steps only the pixels whose offset happened to land on
-    // it found it, so its reflection was a dotted strip. Past NEAR_M the long steps resume.
-    const float NEAR_M = 2.4, NEAR_STEP = 0.15;
+    // it found it, so its reflection was a dotted strip. NEAR_M covers a standing character: a head and shoulders 0.3 m
+    // thick were jumped over by the long steps, and Link's reflection stopped at his waist. Past NEAR_M the long steps
+    // resume.
+    const float NEAR_M = 6.0, NEAR_STEP = 0.2;
     float steps = max(pc.ray.x, 1.0), step_len = pc.ray.w / steps;
     float t_prev = 0.0, t = NEAR_STEP * ign(fp), th = 0.0;
     bool hit = false;
@@ -176,9 +178,11 @@ vec4 reflection(ivec2 q, vec2 fp) {
     float edge = e2.x * e2.y * (sky ? 1.0 : 1.0 - smoothstep(0.6, 1.0, th / pc.ray.w));
     // The colour from the blurred mips: on water by pc.blur.y, more the farther the reflected point is from the
     // water (the Godot shader's ssr_blur); on rougher surfaces by the cone's footprint at the hit. Four taps half a
-    // texel apart at that mip smooth out its blocks.
+    // texel apart at that mip smooth out its blocks. On water the mip falls with the pixel's distance past 8 m, so the
+    // blur keeps its size on the water: a pixel toward the horizon covers metres of it, and the same mip there blurred
+    // the mountains and the sky a second time.
     vec2 s0 = to_screen(p).xy;
-    float lod = water ? pc.blur.y * mix(0.3, 1.0, clamp(th / pc.ray.w * 3.0, 0.0, 1.0))
+    float lod = water ? pc.blur.y * mix(0.3, 1.0, clamp(th / pc.ray.w * 3.0, 0.0, 1.0)) - log2(max(length(p) / 8.0, 1.0))
                       : log2(1.0 + length(sh.xy - s0) * rough * rough * pc.blur.x);
     lod = clamp(lod, 0.0, pc.surf.w);
     vec2 uv = sh.xy * pc.size.zw, tx = exp2(lod) * 0.5 * pc.size.zw;
