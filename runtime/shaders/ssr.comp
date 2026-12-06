@@ -67,8 +67,12 @@ float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00
 // The reflected colour and its weight at pixel q; weight 0: nothing to mix in.
 vec4 reflection(ivec2 q, vec2 fp) {
     vec4 o = texelFetch(class_tex, q, 0);
-    if (o.g > 0.3 || o.b > 0.3) return vec4(0.0);   // characters, the gloom
+    // Under the water's surface a character's pixels carry both marks: the water's (red ~0.2) and the character's
+    // (green), which the water's draw leaves in place (seen in the debug view). Above the surface they have no water mark.
+    // The submerged part is water like any other: skipped, it stayed the game's colour inside the water's reflection, a
+    // hole in the shape of the body (a whole octorok under the surface, Link's legs).
     bool water = abs(o.r - 0.2) < 0.035;
+    if (o.b > 0.3 || (o.g > 0.3 && !water)) return vec4(0.0);   // the gloom, characters above the water
     vec4 nt = texelFetch(normal_tex, q, 0);
     float gloss = nt.a;
     float surf_w = 0.0;
