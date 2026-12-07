@@ -453,9 +453,6 @@ static const char *const known[] = {
     "VMA_BLOCK_MIB",
     "VOLUME",
     "VOLUME_MASK_BIAS",
-    "VOLUME_MUSIC",
-    "VOLUME_SFX",
-    "VOLUME_VOICE",
     "VRAM_HEADROOM",
     "VRAM_LIMIT_FRAMES",
     "VRAM_LIMIT_MIB",
@@ -553,9 +550,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"LANG", "language"},
     {"OPERATION_MODE", "language"},
     {"VOLUME", "audio"},
-    {"VOLUME_MUSIC", "audio"},
-    {"VOLUME_SFX", "audio"},
-    {"VOLUME_VOICE", "audio"},
     {"AUDIO_CHANNELS", "audio"},
     {"AUDIO_DEVICE", "audio"},
     {"MOTION", "input"},
@@ -812,9 +806,6 @@ static const CfgMeta metas[] = {
     {"ASSUME_FOCUS", "1", "0|1", LIVE},   // read on every focus change (ov_system.c)
     // Sound, Controls, Menu
     {"VOLUME", "100", "0..100", LIVE},
-    {"VOLUME_MUSIC", "100", "0..100", LIVE},
-    {"VOLUME_SFX", "100", "0..100", LIVE},
-    {"VOLUME_VOICE", "100", "0..100", LIVE},
     {"AUDIO_CHANNELS", "stereo", "auto|stereo|5.1", RESTART},
     {"AUDIO_DEVICE", "", NULL, LIVE},   // audio_mixer.c output_worker: a device name, empty for the system default
     {"MOTION", "1", "0|1", LIVE},
