@@ -137,7 +137,20 @@ def release_gpu_lock(f):
     f.close()
 
 
+def tag_name(value):
+    if '/' in value or '\\' in value:
+        raise argparse.ArgumentTypeError('run tag must be a name without path separators')
+    return value
+
+
+def check_profile_destination(dest):
+    source, target = PROFILE.resolve(), Path(dest).resolve()
+    if source.is_relative_to(target) or target.is_relative_to(source):
+        raise ValueError('profile copy must not overlap the original profile')
+
+
 def profile_copy(dest, save):
+    check_profile_destination(dest)
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(PROFILE, dest)
@@ -149,6 +162,44 @@ def profile_copy(dest, save):
         shutil.copytree(SAVES / save, users[0])
 
 
+WORLD_CLOCK = b'world clock starts'   # runtime/frame_rate.c logs it at the first world frame after a save loads
+STUCK_RC = 124
+
+
+def watch_load(proc, log, timeout, stuck):
+    """Stop the game when the log shows no world clock `timeout` seconds after launch: the run sits on the title or the
+    "Load this save file?" dialog and would hold the machine and the run lock for nothing."""
+    deadline, pos, tail = time.time() + timeout, 0, b''
+    while proc.poll() is None:
+        try:
+            with open(log, 'rb') as r:
+                r.seek(pos)
+                chunk = r.read()
+        except OSError:
+            chunk = b''
+        pos += len(chunk)
+        if WORLD_CLOCK in tail + chunk:
+            return
+        tail = chunk[-len(WORLD_CLOCK):] if chunk else tail
+        if time.time() > deadline:
+            stuck.append(True)
+            stop_process(proc)
+            return
+        time.sleep(2)
+
+
+def stop_process(proc):
+    """Stop this run's child before its disposable profile is removed, including an interrupted wait."""
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('exe_dir', type=Path, help='build directory holding totk.exe')
@@ -157,15 +208,23 @@ def main():
     ap.add_argument('--seconds', type=float, required=True,
                     help='game time to run: the run ends once the world clock (game time since the save loaded) passed '
                          'this many seconds (shot is taken of that frame)')
-    ap.add_argument('--tag', default='run', help='names the profile copy and the log')
+    ap.add_argument('--tag', type=tag_name, default='run', help='names the profile copy and the log (no path separators)')
     ap.add_argument('--shot', type=Path, help='PNG of the last frame; turns async pipeline builds off (boot.c)')
     ap.add_argument('--log', type=Path, help='default: <exe dir>/logs/<tag>.log')
     ap.add_argument('--env', action='append', default=[], metavar='KEY=VALUE', help='extra environment, repeatable')
     ap.add_argument('--quiet', action='store_true', help='wait until no other totk.exe or ninja.exe runs (benchmarks)')
     ap.add_argument('--show', action='store_true', help='open the window on top; by default it opens behind other windows')
+    ap.add_argument('--load-timeout', type=float, default=150,
+                    help='stop the run with rc 124 when the world clock has not started this many seconds after launch '
+                         '(stuck on the title or the save dialog; a normal load takes ~30 s); 0 turns the guard off')
     a = ap.parse_args()
 
     exe_dir = a.exe_dir.resolve()
+    prof = exe_dir / f'prof-{a.tag}'
+    try:
+        check_profile_destination(prof)
+    except ValueError as e:
+        ap.error(str(e))
     log = (a.log or exe_dir / 'logs' / f'{a.tag}.log').resolve()
     log.parent.mkdir(parents=True, exist_ok=True)
     gpu = take_gpu_lock(exe_dir) if a.quiet else None
@@ -174,7 +233,6 @@ def main():
         if a.quiet:
             while busy():
                 time.sleep(10)
-        prof = exe_dir / f'prof-{a.tag}'
         profile_copy(prof, a.save)
 
         env = dict(os.environ, TOTK_ASSUME_FOCUS='1', TOTK_INPUT='none', TOTK_INPUT_SCRIPT=str(a.script.resolve()))
@@ -192,9 +250,21 @@ def main():
                 f.flush()
                 start = time.time()
                 proc = subprocess.Popen(args, cwd=exe_dir, env=env, stdout=f, stderr=subprocess.STDOUT)
-                if not a.show:
-                    threading.Thread(target=keep_in_background, args=(proc,), daemon=True).start()
-                rc = proc.wait()
+                stuck = []
+                try:
+                    if not a.show:
+                        threading.Thread(target=keep_in_background, args=(proc,), daemon=True).start()
+                    if a.load_timeout > 0:
+                        threading.Thread(target=watch_load, args=(proc, log, a.load_timeout, stuck), daemon=True).start()
+                    rc = proc.wait()
+                finally:
+                    stop_process(proc)
+                if stuck:
+                    rc = STUCK_RC
+                    f.write(f'run_game: no world clock {a.load_timeout:.0f} s after launch, stopped (stuck on the title '
+                            f'or the save dialog)\n')
+                    print(f'run_game: {log.name}: stuck before the world clock, stopped after {a.load_timeout:.0f} s',
+                          flush=True)
                 f.write(f'run_game: rc={rc} wall={time.time() - start:.0f}s; others running after: '
                         f'totk.exe {count("totk.exe")}, ninja.exe {count("ninja.exe")}\n')
         finally:

@@ -29,8 +29,10 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "fs.h"
 #include "host.h"
 #include "layout.h"
+#include "loadwin.h"
 #include "platform/platform.h"
 #include "sha256.h"
 
@@ -56,6 +58,7 @@ static uint64_t g_log_bytes;
 
 void rt_log_raw(const char *p, size_t n) {
     fwrite(p, 1, n, stderr);
+    if (lw_taking_log) lw_log(p, n);   // the loading window's Details view (loadwin.c)
     int state = __atomic_load_n(&g_log_state, __ATOMIC_ACQUIRE);
     if (state == LOG_EARLY) {
         size_t at = __atomic_fetch_add(&g_log_early_n, n, __ATOMIC_RELAXED);
@@ -160,6 +163,16 @@ const RtConfig *rt_config(void) { return &cfg; }
 // ---- runtime services the generated code calls (cpu.h)
 volatile int g_fnprof = 0;   // function-entry hook switch (cpu.h); nothing turns it on now
 void fnprof_hit(uint64_t addr, uint64_t lr, uint64_t x0) { (void)addr, (void)lr, (void)x0; }
+
+// cpu.h RT_FPCR_NOTE: diagnostic only, the write itself takes effect as before (runtime/simd.h slow paths).
+void rt_fpcr_rmode(uint64_t fpcr, uint64_t lr) {
+    static int seen;
+    if (__atomic_exchange_n(&seen, 1, __ATOMIC_RELAXED)) return;
+    static const char *const mode[] = {"nearest", "+inf", "-inf", "zero"};
+    char at[128];
+    rt_log("fpcr: guest code set rounding mode %s (FPCR %#llx), in a function called from %s", mode[(fpcr >> 22) & 3],
+           (unsigned long long)fpcr, ldr_describe(lr, at, sizeof at));
+}
 
 void rt_brk(Cpu *c, uint32_t imm, uint64_t pc) {
     char at[128], lr[128];
@@ -386,13 +399,10 @@ static void crash_handler(const PlatCrash *x) {
     }
     crash_memory(x, c);
     crash_compound_shape(c);
+    fs_crash_report();   // a mod's file that did not open or load often comes before the crash it causes
     kern_free_cores_note();
     fflush(stderr);
-    {
-        char box[400];
-        snprintf(box, sizeof box, "The game crashed: %s (%#x).\n\nThe log is logs\totk.log next to totk.exe.", x->what, x->code);
-        plat_error_box(box);
-    }
+    lw_fatal(NULL);   // a crash before the game window: the loading window shows it until the player closes it
     plat_exit(71);
 }
 
@@ -722,7 +732,7 @@ static int usage(const char *argv0) {
                     "--probe-cfg | --probe-dpi | --probe-mods | --probe-playtime | --probe-kernel | --probe-ipc | --probe-services | --probe-fs | --probe-gfx-abi | "
                     "--probe-nvn | --probe-nvn-tex | --probe-window | --probe-shader | --probe-vkmem | "
                     "--probe-vkexec | --probe-astc | --probe-movie | --probe-crash-call | --probe-crash-null | --probe-discord | "
-                    "--prepare-shaders | --warm-shaders | --boot |--seconds S [--shot PNG]]\n", argv0);
+                    "--prepare-shaders | --warm-shaders | --boot | --plugin-init DIR | --seconds S [--shot PNG]]\n", argv0);
     return 2;
 }
 
@@ -811,6 +821,10 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--shot")) {
             if (++i == argc) return usage(argv[0]);
             cfg.shot = argv[i];
+        } else if (!mode && !strcmp(argv[i], "--plugin-init")) {   // the plugin service run (plugin_init.c)
+            if (++i == argc) return usage(argv[0]);
+            mode = argv[i - 1];
+            cfg.plugin_init = argv[i];
         } else if (!mode && !strncmp(argv[i], "--", 2)) {
             mode = argv[i];
         } else {
@@ -819,6 +833,10 @@ int main(int argc, char **argv) {
     }
     if (cfg.shot && !cfg.seconds) return usage(argv[0]);
     if (cfg.seconds && mode) return usage(argv[0]);
+    if (!mode) {   // the loading window (loadwin.c), with the lines logged so far
+        size_t early_n = g_log_early_n < sizeof g_log_early ? g_log_early_n : sizeof g_log_early;
+        lw_start(g_log_early, early_n);
+    }
     log_open(!mode);
     if (!mode) {
         cfg.boot = cfg.seconds > 0;   // --seconds starts the game like --boot, with its checkpoints
@@ -855,5 +873,6 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "--prepare-shaders")) return vk_pipeline_prepare_shaders();
     if (!strcmp(mode, "--warm-shaders")) return vk_pipeline_warm_shaders();
     if (!strcmp(mode, "--boot")) { cfg.boot = 1; rt_boot(); return 0; }
+    if (!strcmp(mode, "--plugin-init")) { rt_boot_plugin_init(); return 0; }
     return usage(argv[0]);
 }

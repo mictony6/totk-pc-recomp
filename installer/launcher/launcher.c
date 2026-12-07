@@ -1,4 +1,9 @@
 /* TotK-Setup.exe: starts python\pythonw.exe -m installer.gui with this exe's folder as the working directory.
+   TotK-Setup.exe --play [args]: starts game\totk.exe, the game the setup built into this folder for RecompLauncher
+   (recomplauncher.json "start", docs/installer.md "RecompLauncher"), in its folder with the rest of the command line
+   as it came, waits for it and exits with its exit code. The launcher's guide wants the program the release ships to be
+   the one it starts, never the built one. Without game\totk.exe it exits with 2, which the launcher shows as a failed
+   start (its own check of "prepare.done" asks for the setup first).
 
    No console window. The two message strings come from the catalog (installer/text/<lang>.json, ids launcher.title and
    launcher.python_missing); tools/make_release.py writes them into launcher_text.h before it compiles this file.
@@ -12,26 +17,74 @@
 
 #include "launcher_text.h"
 
-#define LANGID_RUSSIAN 0x19     /* primary language id */
 #define LANGID_PT_BR 0x0416     /* the whole LANGID: Portugal's Portuguese stays English */
 #define PATH_CHARS (MAX_PATH * 2)
 
-/* The language of the window (installer/guilogic.py ui_language_for_langid): Russian, Simplified Chinese (zh-CN and
-   zh-SG; the Traditional Chinese regions get English, as the window has no Traditional Chinese), else English. */
+/* The language of the window (installer/guilogic.py ui_language_for_langid): Brazilian Portuguese by the whole LANGID,
+   the rest by the primary language (every Chinese gets Simplified Chinese), else English. */
 static void fail(void)
 {
+    static const struct { WORD primary; const wchar_t *title, *text; } by_primary[] = {
+        { LANG_RUSSIAN, LAUNCHER_TITLE_RU, LAUNCHER_PYTHON_MISSING_RU },
+        { LANG_GERMAN, LAUNCHER_TITLE_DE, LAUNCHER_PYTHON_MISSING_DE },
+        { LANG_FRENCH, LAUNCHER_TITLE_FR, LAUNCHER_PYTHON_MISSING_FR },
+        { LANG_SPANISH, LAUNCHER_TITLE_ES, LAUNCHER_PYTHON_MISSING_ES },
+        { LANG_ITALIAN, LAUNCHER_TITLE_IT, LAUNCHER_PYTHON_MISSING_IT },
+        { LANG_DUTCH, LAUNCHER_TITLE_NL, LAUNCHER_PYTHON_MISSING_NL },
+        { LANG_JAPANESE, LAUNCHER_TITLE_JA, LAUNCHER_PYTHON_MISSING_JA },
+        { LANG_KOREAN, LAUNCHER_TITLE_KO, LAUNCHER_PYTHON_MISSING_KO },
+        { LANG_VIETNAMESE, LAUNCHER_TITLE_VI, LAUNCHER_PYTHON_MISSING_VI },
+        { LANG_CHINESE, LAUNCHER_TITLE_ZH_HANS, LAUNCHER_PYTHON_MISSING_ZH_HANS },
+    };
     LANGID ui = GetUserDefaultUILanguage();
-    int russian = (ui & 0x3ff) == LANGID_RUSSIAN, brazilian = ui == LANGID_PT_BR;
-    int chinese = ui == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED) ||
-                  ui == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SINGAPORE);
-    MessageBoxW(NULL,
-                russian    ? LAUNCHER_PYTHON_MISSING_RU
-                : brazilian ? LAUNCHER_PYTHON_MISSING_PT_BR
-                : chinese   ? LAUNCHER_PYTHON_MISSING_ZH_HANS
-                            : LAUNCHER_PYTHON_MISSING_EN,
-                russian ? LAUNCHER_TITLE_RU : brazilian ? LAUNCHER_TITLE_PT_BR : chinese ? LAUNCHER_TITLE_ZH_HANS
-                                                                                         : LAUNCHER_TITLE_EN,
-                MB_OK | MB_ICONERROR);
+    const wchar_t *title = LAUNCHER_TITLE_EN, *text = LAUNCHER_PYTHON_MISSING_EN;
+    if (ui == LANGID_PT_BR) {
+        title = LAUNCHER_TITLE_PT_BR; text = LAUNCHER_PYTHON_MISSING_PT_BR;
+    } else {
+        for (size_t i = 0; i < sizeof by_primary / sizeof by_primary[0]; i++)
+            if (PRIMARYLANGID(ui) == by_primary[i].primary) { title = by_primary[i].title; text = by_primary[i].text; }
+    }
+    MessageBoxW(NULL, text, title, MB_OK | MB_ICONERROR);
+}
+
+/* The arguments after "--play" when the command line's first argument is exactly that, else NULL. argv[0] ends at its
+   closing quote or at the first blank, with no escapes (the CommandLineToArgvW rule for the program name). */
+static const wchar_t *play_args(const wchar_t *line)
+{
+    static const wchar_t flag[] = L"--play";
+    const size_t len = sizeof flag / sizeof flag[0] - 1;
+    if (*line == L'"') {
+        line++;
+        while (*line && *line != L'"') line++;
+        if (*line) line++;
+    } else {
+        while (*line && *line != L' ' && *line != L'\t') line++;
+    }
+    while (*line == L' ' || *line == L'\t') line++;
+    if (wcsncmp(line, flag, len) != 0 || (line[len] && line[len] != L' ' && line[len] != L'\t')) return NULL;
+    line += len;
+    while (*line == L' ' || *line == L'\t') line++;
+    return line;
+}
+
+static int play(const wchar_t *folder, const wchar_t *args)
+{
+    wchar_t game[PATH_CHARS], exe[PATH_CHARS];
+    STARTUPINFOW si = { sizeof si };
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    if (swprintf(game, PATH_CHARS, L"%ls\\game", folder) < 0 ||
+        swprintf(exe, PATH_CHARS, L"%ls\\totk.exe", game) < 0 ||
+        GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) return 2;
+    size_t size = wcslen(exe) + wcslen(args) + 4;
+    wchar_t *command = HeapAlloc(GetProcessHeap(), 0, size * sizeof *command);
+    if (!command || swprintf(command, size, L"\"%ls\"%ls%ls", exe, *args ? L" " : L"", args) < 0) return 1;
+    if (!CreateProcessW(exe, command, NULL, NULL, FALSE, 0, NULL, game, &si, &pi)) return 1;
+    CloseHandle(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    return (int)code;
 }
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, int show)
@@ -45,6 +98,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, i
     if (n == 0 || n >= PATH_CHARS) { fail(); return 1; }
     while (n > 0 && folder[n - 1] != L'\\') n--;
     folder[n > 0 ? n - 1 : 0] = 0;
+    const wchar_t *args = play_args(GetCommandLineW());
+    if (args) return play(folder, args);
     if (swprintf(python, PATH_CHARS, L"%ls\\python\\pythonw.exe", folder) < 0 ||
         GetFileAttributesW(python) == INVALID_FILE_ATTRIBUTES) { fail(); return 1; }
     if (swprintf(command, PATH_CHARS + 64, L"\"%ls\" -m installer.gui", python) < 0) { fail(); return 1; }

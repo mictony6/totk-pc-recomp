@@ -12,6 +12,7 @@
 // is also fixed at init; they are looked up only after the flat table misses.
 #include "dispatch.h"
 #include "host.h"
+#include "loadwin.h"
 #include "platform/platform.h"
 
 #include <stdarg.h>
@@ -40,9 +41,24 @@ static uint64_t g_table_bytes, g_functions;
 static struct { uint64_t addr; GuestFn fn; } g_host[HOST_CAP];
 static uint64_t g_nhost;
 
+// TOTK_KWORK (rt_kwork): the host-function window (hostfn.c hostfn_register: RT_HOSTFN_BASE + 16 * i for slots
+// 0..n-1, every one registered to hostfn_entry) is found by a range check instead of host_lookup's hash. Guest calls to
+// the window take dispatch_slow about 0.6 million times a second in 1.4.3 play. bytes: the length of the run of
+// registered addresses from RT_HOSTFN_BASE that share one function, 0 with the switch off.
+static struct __attribute__((aligned(64))) {
+    uint64_t bytes;
+    GuestFn fn;
+    int mode;
+} W;
+
 void rt_fatal(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
+    char why[512];   // the message for the loading window (loadwin.h lw_fatal)
+    va_list aq;
+    va_copy(aq, ap);
+    vsnprintf(why, sizeof why, fmt, aq);
+    va_end(aq);
     rt_log_raw("FATAL: ", 7);
     rt_vlogf(fmt, ap);
     rt_log_raw("\n", 1);
@@ -63,6 +79,7 @@ void rt_fatal(const char *fmt, ...) {
     kern_free_cores_note();
     fflush(stdout);
     fflush(stderr);
+    lw_fatal(why);   // before the game window: the loading window shows the report until the player closes it
     _Exit(70);
 }
 
@@ -176,6 +193,13 @@ void rt_dispatch_init(const RtModule *mods, int count) {
     D.anchor = anchor;
     D.lo = lo;
     D.slots = slots;
+    W.mode = rt_kwork();
+    GuestFn wf = W.mode ? host_lookup(RT_HOSTFN_BASE) : NULL;
+    uint64_t wn = 0;
+    if (wf)
+        while (wn < RT_HOSTFN_SIZE / 16 && host_lookup(RT_HOSTFN_BASE + 16 * wn) == wf) wn++;
+    W.fn = wf;
+    W.bytes = 16 * wn;
     __atomic_store_n(&g_ready, true, __ATOMIC_RELEASE);
 }
 
@@ -196,8 +220,22 @@ __attribute__((noinline, noreturn, cold)) static void dispatch_fail(Cpu *c) {
              rt_guest_name(c->x[30], lr, sizeof lr));
 }
 
+// TOTK_KWORK=ab: the window in the B blocks, the hash in the A blocks. Out of line, so the rt_ab call gives
+// dispatch_slow no stack frame.
+__attribute__((noinline)) static void dispatch_window_ab(Cpu *c) {
+    if (rt_ab()) __attribute__((musttail)) return W.fn(c);
+    GuestFn f = host_lookup(c->pc);
+    if (!f) dispatch_fail(c);
+    __attribute__((musttail)) return f(c);
+}
+
 // Host functions, and the fatal error. A separate tail call keeps the fast path below free of a stack frame.
 __attribute__((noinline)) static void dispatch_slow(Cpu *c) {
+    uint64_t k = c->pc - RT_HOSTFN_BASE;   // W: what host_lookup returns for these addresses
+    if (k < W.bytes && !(k & 15)) {
+        if (W.mode == 2) __attribute__((musttail)) return dispatch_window_ab(c);
+        __attribute__((musttail)) return W.fn(c);
+    }
     GuestFn f = g_ready ? host_lookup(c->pc) : NULL;
     if (!f) dispatch_fail(c);
     __attribute__((musttail)) return f(c);
@@ -220,6 +258,21 @@ void rt_dispatch(Cpu *c) {
     if (__builtin_expect(!off, 0)) __attribute__((musttail)) return dispatch_slow(c);
     GuestFn f = (GuestFn)(D.anchor + off);
     __attribute__((musttail)) return f(c);
+}
+
+// The plugin trace (plugin_init.c, TOTK_PLUGIN_TRACE): the slot of the function start a runs fn from now on. Once per
+// traced function, before the game's code runs; the hot path stays as it is. 0 when a is no function start of the
+// table or fn lies out of the reach of a slot's 32-bit offset.
+int rt_dispatch_reroute(uint64_t a, GuestFn fn) {
+    uint64_t i = (a - D.lo) >> 2;
+    if (!g_ready || (a & 3) || a < D.lo || i >= D.slots || !D.slot[i]) return 0;
+    uintptr_t f = (uintptr_t)fn;
+    if (f <= D.anchor || f - D.anchor > UINT32_MAX) return 0;
+    uint64_t page = (uint64_t)(uintptr_t)&D.slot[i] & ~0xFFFull;
+    if (!plat_mem_protect(page, 0x1000, PLAT_PROT_RW)) return 0;
+    ((uint32_t *)D.slot)[i] = (uint32_t)(f - D.anchor);   // the table is sealed read-only, unsealed above
+    plat_mem_protect(page, 0x1000, PLAT_PROT_READ);
+    return 1;
 }
 
 RtDispatchStats rt_dispatch_stats(void) {

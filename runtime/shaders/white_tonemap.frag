@@ -14,9 +14,9 @@ layout(location = 0) in vec4 uv;
 layout(location = 0) out vec4 color;
 
 layout(set = 0, binding = 0, std140) uniform SupportBuffer {
-    vec4 pad[90];
-    vec4 hdr;     // byte 1440, read by hdr_tonemap.frag only
-    vec4 white;   // byte 1456 (vk_exec_draw.c support_fill): x white point
+    vec4 pad[92];
+    vec4 hdr;     // byte 1472, read by hdr_tonemap.frag only
+    vec4 white;   // byte 1488 (vk_exec_draw.c support_fill): x white point
 } support_buffer;
 layout(set = 0, binding = 1) uniform sampler2D fp_t_tcb_8;
 layout(set = 0, binding = 2) uniform sampler2D fp_t_tcb_A;

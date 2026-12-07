@@ -18,8 +18,8 @@
 // 3. vk_hdr_encode: on the present, the crop rectangle goes to PQ code values in an RGBA16F image (shaders/hdr_encode.comp)
 //    that FSR 1 or the blit scale into the swapchain. vk_hdr_ui_*: the in-game menu draws into an RGBA8 image and
 //    shaders/hdr_ui.frag blends it onto the swapchain at the HUD's white.
-// The tonemap's approach is RenoDX's TotK mod by souperman9 and Musa on ShortFuse's RenoDX (github.com/clshortfuse/renodx,
-// src/games/totk, MIT); the code is ours.
+// The tonemap's colour reconstruction is adapted from RenoDX's TotK mod by souperman9 and Musa on ShortFuse's RenoDX
+// (github.com/clshortfuse/renodx, src/games/totk, MIT; THIRD_PARTY_NOTICES.md); the rest of this file is ours.
 #include "vk.h"
 
 #include <math.h>
@@ -324,6 +324,15 @@ void vk_hdr_present_source(const VkTexImage *win, VkImage *image, VkFormat *form
     plat_mutex_unlock(&rec_lock);
     static int logged;
     if (!logged && *image != win->image) logged = 1, rt_log("hdr: the present reads the game's float picture");
+}
+
+int vk_hdr_copy_source(VkImage win, VkImage *src, VkFormat *fmt) {
+    int ok = 0;
+    plat_mutex_lock(&rec_lock);
+    for (int i = 0; i < nrecs; i++)
+        if (recs[i].win == win) ok = recs[i].src != VK_NULL_HANDLE, *src = recs[i].src, *fmt = recs[i].fmt;
+    plat_mutex_unlock(&rec_lock);
+    return ok && vk_hdr_active();
 }
 
 void vk_hdr_image_gone(VkImage image) {   // a texture image went away: forget it as window or source

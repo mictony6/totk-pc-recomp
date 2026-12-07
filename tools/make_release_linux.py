@@ -15,7 +15,7 @@ the .NET 10 SDK and Python 3.12+ with Pillow (.venv). The folder holds:
     llvm/      LLVM 23 (clang, lld, llvm-ar, the clang resource headers) and llvm/sysroot: the files of the sniper SDK
                sysroot the game's compile and link read, nothing else (recorded while building the runtime library)
     runtime/   libtotkrt.a and libtotkrt-v2.a (build_game.py --make-runtime-lib --sysroot, x86-64-v3 and v2), the
-               runtime headers, romfs.c, patches.c and ov_zstd.c (compiled per install), totk.png (the window icon),
+               runtime headers, the INSTALL_SIDE sources of build_game.py (compiled per install), totk.png (the window icon),
                deps/ (Vulkan headers 1.4.363, VMA, zstd built static; SDL3, Opus and libvpx come from the sysroot)
     bin/       totk_xlate (+ .id), hactool, ninja, libSDL3.so.0 (the sysroot's; the game finds it beside itself)
     recomp/, tools/, data/, installer/, licenses/, THIRD_PARTY_NOTICES.md, totk.ini.example, VERSION
@@ -103,9 +103,11 @@ def run(cmd, **kw):
 
 
 def tar_extract(name, dest, members, strip=0):
-    """Extract only members (path prefixes inside the archive) of a pinned tarball with the system tar, once."""
+    """Extract only members (path prefixes inside the archive) of a pinned tarball with the system tar. The stamp holds
+    the pin's sha256 and the members, so a bumped pin or a changed member list extracts again."""
     stamp = dest / '.unpacked'
-    if stamp.is_file():
+    key = '\n'.join((mr.PINS[name][1], str(strip), *members))
+    if stamp.is_file() and stamp.read_text() == key:
         return dest
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
@@ -114,7 +116,7 @@ def tar_extract(name, dest, members, strip=0):
     run(['tar', '-xf', path, '-C', dest, f'--strip-components={strip}', '--wildcards', '--no-wildcards-match-slash',
          *members])
     print(f'{name}: unpacked in {time.time() - t0:.0f} s')
-    stamp.write_text('')
+    stamp.write_text(key)
     return dest
 
 
@@ -204,16 +206,20 @@ def build_bin(out, llvm, sysroot):
 
 # ---- runtime/ ----------------------------------------------------------------------------------------------------------
 
-def runtime_lib(out, llvm, sysroot):
-    """libtotkrt.a (x86-64-v3) and libtotkrt-v2.a (x86-64-v2), so a machine without AVX2 can install too."""
+def runtime_lib(out, llvm, sysroot, pgo):
+    """libtotkrt.a (x86-64-v3) and libtotkrt-v2.a (x86-64-v2), so a machine without AVX2 can install too. pgo:
+    mr.profiles(), or {} with --no-pgo; the newest update's profile covers the runtime, as in
+    tools/make_release.py runtime_lib."""
     version = mr.lifted_version()
     rt = out / 'runtime'
+    newest = sorted(pgo.items())[-1:]
     for cpu, name in (('v3', 'libtotkrt.a'), ('v2', 'libtotkrt-v2.a')):
         build = CHECK / f'rtlib-{cpu}'
         shutil.rmtree(build, ignore_errors=True)
         run([sys.executable, ROOT / 'tools' / 'build_game.py', '--make-runtime-lib', '--toolchain', llvm,
              '--sysroot', sysroot, '--cpu', cpu, '--deps', out / 'runtime' / 'deps', '--ninja', out / 'bin' / 'ninja',
-             '--version', version, '--gen', MAIN_ROOT / 'generated' / version, '--out', build])
+             '--version', version, '--gen', MAIN_ROOT / 'generated' / version, '--out', build,
+             *(['--pgo', newest[0][1]] if newest else [])])
         shutil.copy2(build / 'libtotkrt.a', rt / name)
     for p in sorted((ROOT / 'runtime').rglob('*')):
         if p.suffix in mr.RUNTIME_SUFFIXES and p.is_file():
@@ -406,6 +412,7 @@ def collect_licenses(out, sysroot):
         (WORK / 'zstd' / 'LICENSE', 'zstd-LICENSE.txt'),
         (out / 'python' / 'lib' / f'python{sys_version(out)}' / 'LICENSE.txt', 'python-LICENSE.txt'),
         (ROOT / 'runtime' / 'shaders' / 'ffx' / 'LICENSE.txt', 'FidelityFX-FSR-LICENSE.txt'),
+        (ROOT / 'runtime' / 'third_party' / 'FidelityFX' / 'LICENSE.txt', 'FidelityFX-SDK-LICENSE.txt'),
         (WORK / 'hactool-linux' / 'LICENSE', 'hactool-LICENSE.txt'),
         (MAIN_ROOT / 'refs' / 'MacNativeGames' / 'LICENSE', 'MacNativeGames-LICENSE.txt'),
     ]
@@ -430,6 +437,25 @@ export PYTHONDONTWRITEBYTECODE=1
 export PYTHONNOUSERSITE=1
 export TCL_LIBRARY="$HERE/python/lib/tcl9.0"
 export TK_LIBRARY="$HERE/python/lib/tk9.0"
+# The game makes missing RomFS patch folders and a mod's UI layout copy with the bundled generator: its
+# build-cache/rebuild.txt names this AppImage, so it starts it with --make-romfs-patches first (runtime/romfs.c
+# prepare_tools).
+if [ "$1" = "--make-romfs-patches" ]; then
+    shift
+    exec "$HERE/python/bin/python3" "$HERE/tools/make_romfs_patches.py" "$@"
+fi
+# RecompLauncher's setup step (recomplauncher.json "prepare"): the setup without its window, on game/ beside AppRun in
+# the folder the launcher unpacked the AppImage to (installer/recomplauncher.py).
+if [ "$1" = "--launcher-prepare" ]; then
+    exec "$HERE/python/bin/python3" -m installer.recomplauncher "$@"
+fi
+# RecompLauncher's start (recomplauncher.json "start"): the game the setup built into game/, in its folder; exit code 2
+# without one, as TotK-Setup.exe --play (installer/launcher/launcher.c).
+if [ "$1" = "--play" ]; then
+    shift
+    [ -x "$HERE/game/totk" ] || exit 2
+    cd "$HERE/game" && exec ./totk "$@"
+fi
 exec "$HERE/python/bin/python3" -m installer.gui "$@"
 '''
 
@@ -447,6 +473,8 @@ Terminal=false
 def build_entry(out):
     (out / 'AppRun').write_text(APPRUN, encoding='utf-8')
     (out / 'AppRun').chmod(0o755)
+    # RecompLauncher reads it at the AppDir's top (docs/installer.md, "RecompLauncher")
+    shutil.copy2(ROOT / 'recomplauncher.json', out / 'recomplauncher.json')
     (out / 'totk-setup.desktop').write_text(DESKTOP, encoding='utf-8')
     shutil.copy2(out / 'runtime' / 'totk.png', out / 'totk-setup.png')
     (out / '.DirIcon').symlink_to('totk-setup.png')
@@ -522,7 +550,7 @@ def check_bundle(out):
                        capture_output=True, text=True, timeout=300)
     if r.returncode:
         sys.exit(f'bundle check: window selftest exit {r.returncode}\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
-    print('bundle check: the window built every screen in both languages and closed')
+    print('bundle check: the window built every screen in every language and closed')
 
 
 def prove(out, cpu='v3'):
@@ -538,7 +566,8 @@ def prove(out, cpu='v3'):
          '--sysroot', out / 'llvm' / 'sysroot', '--deps', out / 'runtime' / 'deps', '--runtime', out / 'runtime',
          '--runtime-lib', out / 'runtime' / ('libtotkrt-v2.a' if cpu == 'v2' else 'libtotkrt.a'),
          '--ninja', out / 'bin' / 'ninja', '--version', version,
-         '--gen', gen, '--out', chk, '--exefs', ext / 'exefs', '--romfs', ext / 'romfs', '--profile', chk / 'profile'],
+         '--gen', gen, '--out', chk, '--exefs', ext / 'exefs', '--romfs', ext / 'romfs', '--profile', chk / 'profile',
+         *(['--pgo', pgo] if (pgo := out / 'data' / f'pgo-{version}.profdata').is_file() else [])],
         env=env)
     print(f'prove: build {time.time() - t0:.0f} s')
     shutil.copy2(out / 'bin' / 'libSDL3.so.0', chk / 'libSDL3.so.0')
@@ -563,6 +592,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--out', type=Path, required=True, help='release folder (replaced)')
     ap.add_argument('--appimage', type=Path, help='also pack the folder as this AppImage')
+    ap.add_argument('--no-pgo', action='store_true',
+                    help="leave the build/pgo profiles out: the runtime and the player's game compile without them (-O1), "
+                         'to tell a PGO problem apart')
     ap.add_argument('--prove', action='store_true', help='only run the compile-and-probe check on an existing folder')
     ap.add_argument('--cpu', choices=('v2', 'v3'), default='v3',
                     help='--prove: build and run the check for this CPU level (default v3)')
@@ -578,10 +610,11 @@ def main():
     sysroot = full_sysroot()
     build_deps(out, llvm, sysroot)
     build_bin(out, llvm, sysroot)
-    rtlib = runtime_lib(out, llvm, sysroot)
+    pgo = {} if args.no_pgo else mr.profiles()
+    rtlib = runtime_lib(out, llvm, sysroot, pgo)
     build_sysroot(out, sysroot, used_sysroot_files(out, llvm, sysroot, rtlib))
     build_python(out, llvm, sysroot)
-    mr.build_sources(out, {})   # no profiles: the Linux setup compiles without one (installer/layout.py, pgo_dir)
+    mr.build_sources(out, pgo)   # data/pgo-<v>.profdata; with --no-pgo none, and the setup compiles at -O1
     collect_licenses(out, sysroot)
     build_entry(out)
     mr.check_folder(out)

@@ -19,6 +19,7 @@
 #include "gfx_wsys.h"
 #include "input.h"
 #include "input_win.h"
+#include "loadwin.h"
 #include "nvn_api.h"
 #include "ui/menu.h"
 #include "vk.h"
@@ -343,6 +344,7 @@ static void window_main(void *arg) {
             const char *keep = cfg_get("TOTK_CONSOLE");
             if (!(keep && atoi(keep))) plat_console_hide();
         }
+        lw_game_window();   // the loading window closes now that the game's is on the screen
         note_applied();
         refresh_rate_update(g_hwnd, 1);
         keep_awake(1);

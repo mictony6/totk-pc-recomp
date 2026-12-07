@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <link.h>
 #include <linux/fs.h>
 #include <linux/futex.h>
 #include <linux/userfaultfd.h>
@@ -24,6 +25,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <sys/un.h>
@@ -34,6 +36,7 @@
 
 #include <SDL3/SDL_clipboard.h>
 
+#include "cfg.h"
 #include "platform.h"
 
 // The write-watch ABI of Linux 6.7 (uapi linux/fs.h and linux/userfaultfd.h), for headers older than it: the release
@@ -111,6 +114,31 @@ PlatThread *plat_thread_new(PlatThreadFn fn, void *arg, const char *name) {
     return plat_thread_new_ex(fn, arg, name, 0);
 }
 
+// glibc places each thread's static TLS (that of the program and of the libraries loaded at start) at the top of the
+// stack it is given, and pthread_create fails with EINVAL when the stack cannot hold it. The game's own TLS is over
+// 64 KiB, so a stack size is the room a thread needs to run plus this: the TLS blocks of every loaded object, each with
+// its alignment, rounded up to whole pages. Measured once; dl_iterate_phdr is safe from any thread.
+static int tls_add(struct dl_phdr_info *info, size_t size, void *arg) {
+    (void)size;
+    for (int i = 0; i < info->dlpi_phnum; i++)
+        if (info->dlpi_phdr[i].p_type == PT_TLS)
+            *(size_t *)arg += info->dlpi_phdr[i].p_memsz + info->dlpi_phdr[i].p_align;
+    return 0;
+}
+
+static size_t thread_stack(size_t room) {
+    static size_t tls;   // 0 until measured; every thread that measures it finds the same size
+    size_t n = __atomic_load_n(&tls, __ATOMIC_RELAXED);
+    if (!n) {
+        long page = sysconf(_SC_PAGESIZE);
+        size_t p = page > 0 ? (size_t)page : 4096;
+        dl_iterate_phdr(tls_add, &n);
+        n = (n + p - 1) / p * p + p;   // (one page more: the TLS descriptor and the thread's own bookkeeping)
+        __atomic_store_n(&tls, n, __ATOMIC_RELAXED);
+    }
+    return room + n;
+}
+
 PlatThread *plat_thread_new_ex(PlatThreadFn fn, void *arg, const char *name, size_t stack) {
     PlatThread *t = calloc(1, sizeof *t);
     if (!t) return NULL;
@@ -120,7 +148,7 @@ PlatThread *plat_thread_new_ex(PlatThreadFn fn, void *arg, const char *name, siz
     pthread_attr_t a;
     pthread_attr_init(&a);
     // The stack is mapped lazily, as Windows reserves it: only the pages a thread touches cost memory.
-    pthread_attr_setstacksize(&a, stack ? stack : PLAT_STACK_DEFAULT);
+    pthread_attr_setstacksize(&a, thread_stack(stack ? stack : PLAT_STACK_DEFAULT));
     int e = pthread_create(&t->t, &a, thread_main, t);
     pthread_attr_destroy(&a);
     if (e) { free(t); return NULL; }
@@ -181,6 +209,9 @@ uint64_t plat_thread_cpu_ns(uint32_t tid) {
     }
     return ns;
 }
+
+uint64_t plat_thread_cycles(uint32_t tid) { return plat_thread_cpu_ns(tid); }
+void plat_thread_cycles_forget(uint32_t tid) { (void)tid; }
 
 // ---- thread interruption: a signal handshake in place of Windows' SuspendThread / Get/SetThreadContext.
 // The caller moves the handle from IDLE to REQ and signals the thread. The thread's handler stores where it was and
@@ -984,6 +1015,8 @@ void plat_mem_fault_hook(int (*fn)(uint64_t addr)) {
     fault_install();
 }
 
+void plat_mem_fault_reads(int on) { (void)on; }
+
 void plat_crash_hook(void (*fn)(const PlatCrash *c)) {
     crash_fn = fn;
     fault_install();
@@ -1143,6 +1176,20 @@ void plat_fs_busy_reason(const char *dir, char *out, size_t cap) {
     if (cap) *out = 0;
 }
 
+int plat_fs_space(const char *path, uint64_t *free_bytes, uint64_t *total_bytes) {
+    struct statvfs v;
+    if (statvfs(path, &v)) return 0;
+    *free_bytes = (uint64_t)v.f_bavail * v.f_frsize, *total_bytes = (uint64_t)v.f_blocks * v.f_frsize;
+    return 1;
+}
+
+int plat_fs_mtime(const char *path, int64_t *posix_seconds) {
+    struct stat st;
+    if (stat(path, &st)) return 0;
+    *posix_seconds = (int64_t)st.st_mtim.tv_sec;
+    return 1;
+}
+
 int plat_fs_list(const char *dir, int (*cb)(const char *name, int kind, uint64_t size, void *ctx), void *ctx) {
     DIR *d = opendir(dir);
     if (!d) return fs_err(errno);
@@ -1256,7 +1303,135 @@ const char *plat_user_locale(void) {
     return tag;
 }
 
-// Noto CJK as the common distributions and SteamOS install it; one collection covers every CJK language.
+// A CJK font for the menu: the file that draws this language on this system.
+//
+// The languages the catalog has (ja, ko, zh-Hans, zh-Hant) are not covered by the font built into the menu, so their
+// glyphs are merged in from a system file. Distributions disagree on where Noto CJK lives, and a sandboxed build
+// (Flatpak, Snap, an AppImage on a host whose fonts are mounted at /run/host/fonts) may have no Noto CJK where the
+// fixed paths expect it while the host still has CJK fonts that would do. So ask fontconfig first: it is the database
+// Tk/Xft and every other Linux toolkit reads, it knows /app/share/fonts, the XDG data dirs, /run/host/fonts and the
+// per-user dirs, and adding a font there is enough -- the menu does not need to learn about it. The fixed
+// distribution paths stay as the fallback for a system without fontconfig, and TOTK_MENU_FONT overrides both.
+//
+// fontconfig is loaded with dlopen rather than linked, so a host without libfontconfig (a bare container) still builds
+// and runs and just takes the fallback. The runtime already links -ldl for the NVIDIA libraries.
+
+static int cjk_lang(const char *lang) {
+    return !strcmp(lang, "ja") || !strcmp(lang, "ko") || !strcmp(lang, "zh-Hans") || !strcmp(lang, "zh-Hant");
+}
+
+// The fontconfig language tag of a catalog language. GL says zh-Hans/zh-Hant, but fontconfig and OpenType name the
+// faces zh-cn/zh-tw (Noto Sans CJK SC is lang=zh-cn), and a pattern naming only zh-hans does not reach it.
+static const char *cjk_lang_tag(const char *lang) {
+    if (!strcmp(lang, "ja")) return "ja";
+    if (!strcmp(lang, "ko")) return "ko";
+    if (!strcmp(lang, "zh-Hans")) return "zh-cn";
+    return "zh-tw";
+}
+
+// The handful of fontconfig calls used here (2.0 ABI, unchanged since). Loaded once, kept for the process: the menu
+// rebuilds its atlas when the window height changes and must not dlopen on every rebuild.
+typedef struct _FcPattern FcPattern;
+typedef struct _FcCharSet FcCharSet;
+typedef struct _FcConfig FcConfig;
+
+typedef struct {
+    int state;   // 0 untried, 1 usable, -1 no fontconfig on this system
+    FcPattern *(*NameParse)(const unsigned char *);
+    void (*PatternDestroy)(FcPattern *);
+    int (*PatternAddCharSet)(FcPattern *, const char *, const FcCharSet *);
+    int (*PatternGetString)(const FcPattern *, const char *, int, unsigned char **);
+    FcCharSet *(*CharSetCreate)(void);
+    int (*CharSetAddChar)(FcCharSet *, unsigned int);
+    void (*CharSetDestroy)(FcCharSet *);
+    FcPattern *(*FontMatch)(FcConfig *, FcPattern *, int *);   // 3 args: (config, pattern, FcResult *)
+    int (*PatternGetCharSet)(const FcPattern *, const char *, int, FcCharSet **);
+    int (*CharSetHasChar)(const FcCharSet *, unsigned int);
+    FcConfig *(*ConfigGetCurrent)(void);
+    int (*Init)(void);
+} Fc;
+
+static Fc fc;
+
+static int fc_load(void) {
+    if (fc.state) return fc.state > 0;
+    void *lib = plat_lib_open("libfontconfig.so.1");
+    if (!lib) lib = plat_lib_open("libfontconfig.so");
+    if (!lib) { fc.state = -1; return 0; }
+    fc.NameParse = (FcPattern *(*)(const unsigned char *))plat_lib_sym(lib, "FcNameParse");
+    fc.PatternDestroy = (void (*)(FcPattern *))plat_lib_sym(lib, "FcPatternDestroy");
+    fc.PatternAddCharSet = (int (*)(FcPattern *, const char *, const FcCharSet *))plat_lib_sym(lib, "FcPatternAddCharSet");
+    fc.PatternGetString = (int (*)(const FcPattern *, const char *, int, unsigned char **))plat_lib_sym(lib, "FcPatternGetString");
+    fc.CharSetCreate = (FcCharSet *(*)(void))plat_lib_sym(lib, "FcCharSetCreate");
+    fc.CharSetAddChar = (int (*)(FcCharSet *, unsigned int))plat_lib_sym(lib, "FcCharSetAddChar");
+    fc.CharSetDestroy = (void (*)(FcCharSet *))plat_lib_sym(lib, "FcCharSetDestroy");
+    fc.FontMatch = (FcPattern *(*)(FcConfig *, FcPattern *, int *))plat_lib_sym(lib, "FcFontMatch");
+    fc.PatternGetCharSet = (int (*)(const FcPattern *, const char *, int, FcCharSet **))plat_lib_sym(lib, "FcPatternGetCharSet");
+    fc.CharSetHasChar = (int (*)(const FcCharSet *, unsigned int))plat_lib_sym(lib, "FcCharSetHasChar");
+    fc.ConfigGetCurrent = (FcConfig *(*)(void))plat_lib_sym(lib, "FcConfigGetCurrent");
+    fc.Init = (int (*)(void))plat_lib_sym(lib, "FcInit");
+    if (!fc.NameParse || !fc.PatternDestroy || !fc.PatternAddCharSet || !fc.PatternGetString || !fc.CharSetCreate ||
+        !fc.CharSetAddChar || !fc.CharSetDestroy || !fc.FontMatch || !fc.ConfigGetCurrent ||
+        !fc.PatternGetCharSet || !fc.CharSetHasChar) {
+        fc.state = -1;
+        return 0;
+    }
+    // FcInit loads the configuration and the font set; FcConfigGetCurrent is NULL before it, and FcFontMatch asserts
+    // on a NULL config. Idempotent, so the second call of a rebuild costs a flag check.
+    if (fc.Init) fc.Init();
+    if (!fc.ConfigGetCurrent()) {
+        fc.state = -1;
+        return 0;
+    }
+    fc.state = 1;
+    return 1;
+}
+
+// The file fontconfig picks for this language, or 0. Asks for the generic CJK-capable family with the language set and
+// one representative character of that language in the charset, so a Latin-only or Japanese face cannot win by default.
+static int fc_font_for(const char *lang, char *out, size_t cap) {
+    static const struct { const char *lang; unsigned int cp; } probe[] = {
+        {"ja", 0x65E5},        // 日
+        {"ko", 0xD55C},        // 한
+        {"zh-Hans", 0x8BBE},   // 设
+        {"zh-Hant", 0x8A2D},   // 設
+    };
+    unsigned int cp = 0;
+    for (size_t i = 0; i < sizeof probe / sizeof *probe; i++)
+        if (!strcmp(probe[i].lang, lang)) cp = probe[i].cp;
+    if (!cp || !fc_load()) return 0;
+    char query[64];
+    snprintf(query, sizeof query, "sans-serif:lang=%s", cjk_lang_tag(lang));
+    FcPattern *pat = fc.NameParse((const unsigned char *)query);
+    if (!pat) return 0;
+    FcCharSet *cs = fc.CharSetCreate();
+    int ok = 0;
+    if (cs) {
+        fc.CharSetAddChar(cs, cp);
+        if (fc.PatternAddCharSet(pat, "charset", cs)) {
+            int result = 0;   // FcResult; FcFontMatch asserts when this pointer is NULL
+            FcPattern *m = fc.FontMatch(fc.ConfigGetCurrent(), pat, &result);
+            unsigned char *file = NULL;
+            if (m) {
+                // fontconfig returns the closest pattern even when nothing covers the character, so check the charset
+                // before trusting it: without this a Latin-only system hands back DejaVu Sans and the menu merges no
+                // glyphs while believing it did.
+                FcCharSet *got = NULL;
+                if (result == 0 /* FcResultMatch */ &&
+                    fc.PatternGetCharSet(m, "charset", 0, &got) == 0 && got && fc.CharSetHasChar(got, cp) &&
+                    fc.PatternGetString(m, "file", 0, &file) == 0 && file)
+                    ok = snprintf(out, cap, "%s", (const char *)file) < (int)cap;
+                fc.PatternDestroy(m);
+            }
+        }
+        fc.CharSetDestroy(cs);
+    }
+    fc.PatternDestroy(pat);
+    return ok;
+}
+
+// See platform.h. TOTK_MENU_FONT names a file to use for every CJK language; then fontconfig; then the fixed paths,
+// which are the normal layout on SteamOS and the distributions that predate fontconfig's own lookup.
 int plat_font_path(const char *lang, char *out, size_t cap) {
     static const char *files[] = {
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
@@ -1265,7 +1440,14 @@ int plat_font_path(const char *lang, char *out, size_t cap) {
         "/usr/share/fonts/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
     };
-    if (strcmp(lang, "ja") && strcmp(lang, "ko") && strcmp(lang, "zh-Hans") && strcmp(lang, "zh-Hant")) return 0;
+    if (!cjk_lang(lang)) return 0;
+    char override[PATH_MAX];
+    if (plat_getenv("TOTK_MENU_FONT", override, sizeof override) && plat_file_exists(override))
+        return snprintf(out, cap, "%s", override) < (int)cap;
+    // menu_font_fontconfig=0 skips the fontconfig lookup and keeps the five fixed paths, for a player whose fontconfig
+    // resolves to a face the font parser cannot read. Read through cfg_bool like every other switch, so totk.ini and
+    // the TOTK_ variable both work and the menu can grey it out.
+    if (cfg_bool("TOTK_MENU_FONT_FONTCONFIG") && fc_font_for(lang, out, cap) && plat_file_exists(out)) return 1;
     for (size_t i = 0; i < sizeof files / sizeof *files; i++)
         if (plat_file_exists(files[i])) return snprintf(out, cap, "%s", files[i]) < (int)cap;
     return 0;
@@ -1397,12 +1579,19 @@ int plat_run_self(const char *env_name, const char *env_value, char *out, size_t
     if (!argc || !plat_exe_path(exe, sizeof exe)) return -1;
     int p[2];
     if (pipe2(p, O_CLOEXEC)) return -1;
+    // Only the parent's read end is nonblocking: changing the child's writer would make large writes fail.
+    int flags = fcntl(p[0], F_GETFL);
+    if (flags < 0 || fcntl(p[0], F_SETFL, flags | O_NONBLOCK)) {
+        close(p[0]), close(p[1]);
+        return -1;
+    }
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_adddup2(&fa, p[1], 1);
     posix_spawn_file_actions_adddup2(&fa, p[1], 2);
     setenv(env_name, env_value, 1);
     pid_t pid;
+    uint64_t deadline = timeout_ms ? plat_now_ns() + (uint64_t)timeout_ms * 1000000u : 0;
     int e = posix_spawn(&pid, exe, &fa, NULL, argv, environ);
     unsetenv(env_name);
     posix_spawn_file_actions_destroy(&fa);
@@ -1411,26 +1600,83 @@ int plat_run_self(const char *env_name, const char *env_value, char *out, size_t
         close(p[0]);
         return -1;
     }
-    size_t len = 0;
-    char sink[512];
-    ssize_t k;
-    while (len + 1 < cap && (k = read(p[0], out + len, cap - 1 - len)) != 0)
-        if (k > 0) len += (size_t)k;
-        else if (errno != EINTR) break;
-    if (cap) out[len] = 0;
-    while ((k = read(p[0], sink, sizeof sink)) > 0 || (k < 0 && errno == EINTR)) {}
-    close(p[0]);
-    int status = 0;
-    uint64_t end = plat_now_ns() + (uint64_t)timeout_ms * 1000000u;
-    while (waitpid(pid, &status, timeout_ms ? WNOHANG : 0) == 0) {
-        if (plat_now_ns() >= end) {
-            kill(pid, SIGKILL);
-            waitpid(pid, &status, 0);
+    size_t len = 0, drain = 0;
+    char sink[4096];
+    int status = 0, done = 0, failed = 0, pipe_open = 1;
+    for (;;) {
+        uint64_t now = plat_now_ns();
+        if (!done) {
+            pid_t waited = waitpid(pid, &status, WNOHANG);
+            if (waited < 0) {
+                if (errno == EINTR) continue;
+                failed = 1;
+                // An error does not prove that this pid still names our child; do not signal it.
+                done = 1;
+                break;
+            }
+            if (waited == pid) {
+                done = 1;
+                // A descendant may keep the pipe open or continue writing. Capture only the bytes buffered when
+                // the direct child exited, rather than waiting for that descendant's EOF, even with no timeout.
+                int available = 0;
+                if (ioctl(p[0], FIONREAD, &available) || available < 0) {
+                    failed = 1;
+                    break;
+                }
+                drain = (size_t)available;
+            }
+        }
+        if (deadline && now >= deadline) {
+            if (!done) {
+                kill(pid, SIGKILL);
+                pid_t waited;
+                do waited = waitpid(pid, &status, 0);
+                while (waited < 0 && errno == EINTR);
+                if (waited != pid) failed = 1;
+                done = 1;
+            }
             break;
         }
-        plat_sleep_ms(10);
+        if (done && !drain) break;
+        size_t room = cap && len < cap - 1 ? cap - 1 - len : 0;
+        size_t want = room && room < sizeof sink ? room : sizeof sink;
+        if (done && want > drain) want = drain;
+        ssize_t got = pipe_open ? read(p[0], room ? out + len : sink, want) : 0;
+        if (got > 0) {
+            if (room) len += (size_t)got;
+            if (done) drain -= (size_t)got;
+            continue;   // the process and deadline are checked even while discarding a continuous output stream
+        }
+        if (got < 0 && errno == EINTR) continue;
+        if (got < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+            failed = 1;
+            break;
+        }
+        if (done) break;
+        if (!got) pipe_open = 0;
+        now = plat_now_ns();
+        if (deadline && now >= deadline) continue;
+        int wait_ms = 10;
+        if (deadline) {
+            uint64_t left_ms = (deadline - now + 999999u) / 1000000u;
+            if (left_ms < (uint64_t)wait_ms) wait_ms = (int)left_ms;
+        }
+        struct pollfd ready = {.fd = p[0], .events = POLLIN};
+        if (poll(pipe_open ? &ready : NULL, pipe_open ? 1 : 0, wait_ms) < 0 && errno != EINTR) {
+            failed = 1;
+            break;
+        }
     }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+    if (!done) {
+        kill(pid, SIGKILL);
+        pid_t waited;
+        do waited = waitpid(pid, &status, 0);
+        while (waited < 0 && errno == EINTR);
+        if (waited != pid) failed = 1;
+    }
+    if (cap) out[len] = 0;
+    close(p[0]);
+    return failed ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
 }
 
 int plat_random(void *out, size_t n) {
@@ -1880,11 +2126,28 @@ int plat_restart(void) {
 
 int plat_console_hide(void) { return 0; }
 void plat_error_box(const char *text) { (void)text; }
-int plat_spawn(const char *const *argv, const char *cwd) {
+// Reserve a reaper before creating a detached child: a thread-creation failure then leaves no unowned child.
+// argv and cwd are borrowed only until done is signalled. The two references keep the condition's lock alive until
+// both threads have finished unlocking it, even if the caller returns while the worker enters waitpid.
+typedef struct {
+    PlatMutex lock;
+    PlatCond changed;
+    const char *const *argv;
+    const char *cwd;
+    unsigned refs;
+    int done, ok;
+} SpawnRequest;
+
+static void spawn_request_release(SpawnRequest *request) {
+    if (__atomic_fetch_sub(&request->refs, 1u, __ATOMIC_ACQ_REL) == 1) free(request);
+}
+
+static void *spawn_reap_main(void *arg) {
+    SpawnRequest *request = arg;
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
     spawn_close_from(&fa, 3);
-    posix_spawn_file_actions_addchdir_np(&fa, cwd);
+    posix_spawn_file_actions_addchdir_np(&fa, request->cwd);
     posix_spawnattr_t at;
     posix_spawnattr_init(&at);
     sigset_t none, all;
@@ -1894,10 +2157,49 @@ int plat_spawn(const char *const *argv, const char *cwd) {
     posix_spawnattr_setsigdefault(&at, &all);
     posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSID);
     pid_t pid;
-    int e = posix_spawn(&pid, argv[0], &fa, &at, (char *const *)argv, environ);
+    int e = posix_spawn(&pid, request->argv[0], &fa, &at, (char *const *)request->argv, environ);
     posix_spawnattr_destroy(&at);
     posix_spawn_file_actions_destroy(&fa);
-    return e == 0;
+    plat_mutex_lock(&request->lock);
+    request->ok = e == 0;
+    request->done = 1;
+    plat_cond_signal(&request->changed);
+    plat_mutex_unlock(&request->lock);
+    spawn_request_release(request);   // argv, cwd and the request are never used after the launch is reported
+    if (!e) {
+        pid_t waited;
+        do waited = waitpid(pid, NULL, 0);
+        while (waited < 0 && errno == EINTR);
+    }
+    return NULL;
+}
+
+int plat_spawn(const char *const *argv, const char *cwd) {
+    SpawnRequest *request = calloc(1, sizeof *request);
+    if (!request) return 0;
+    request->argv = argv;
+    request->cwd = cwd;
+    request->refs = 2;
+    // This OS-only worker needs no crash signal stack or PlatThread handle, both kept by the general thread wrapper.
+    pthread_attr_t attributes;
+    int error = pthread_attr_init(&attributes);
+    if (error) { free(request); return 0; }
+    error = pthread_attr_setstacksize(&attributes, thread_stack(64 << 10));   // (the room it needs, plus the TLS)
+    if (!error) error = pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    plat_mutex_lock(&request->lock);
+    pthread_t worker;
+    if (!error) error = pthread_create(&worker, &attributes, spawn_reap_main, request);
+    pthread_attr_destroy(&attributes);
+    if (error) {
+        plat_mutex_unlock(&request->lock);
+        free(request);   // no worker and no child were created
+        return 0;
+    }
+    while (!request->done) plat_cond_wait(&request->changed, &request->lock);
+    int ok = request->ok;
+    plat_mutex_unlock(&request->lock);
+    spawn_request_release(request);
+    return ok;   // the worker waits for the child independently of the caller
 }
 
 int plat_restart_wait(uint32_t timeout_ms) {

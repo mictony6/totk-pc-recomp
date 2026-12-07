@@ -17,6 +17,7 @@
 //   - set 0 is a push-descriptor set (VK_KHR_push_descriptor) when its descriptors fit maxPushDescriptors (32 on the RX
 //     9070; a pipeline layout may hold one push set only, which rules out a set per stage); larger ones (a vertex and a
 //     fragment stage near the census maxima of 15 and 27) are ordinary sets the replay allocates (VkPipeInfo.push 0).
+//     On a discrete GPU under Mesa's Intel driver no set is pushed (P.no_push, ensure_init).
 // A fixed layout per stage combination (Ryujinx's own back end: a binding per constant buffer, storage buffer, texture
 // and image slot per stage) would hold about 150 descriptors and could never be pushed, so layouts are made per distinct
 // binding list and shared by every pipeline with that list; VkPipeInfo.bindings tells the replay which NVN slot feeds
@@ -49,6 +50,7 @@
 #include "cfg.h"
 #include "gfx.h"
 #include "host.h"
+#include "loadwin.h"
 #include "memx.h"
 #include "nvn_hmap.h"
 #include "platform/platform.h"
@@ -76,6 +78,7 @@ static struct {
     uint32_t max_push;
     int indep;                         // stage-independent layouts (vk_caps.gpl): vertex set 0, fragment set 1
     int push_stage;                    // GFX_STAGE_* whose set is pushed with independent layouts
+    int no_push;                       // TOTK_PUSH_STAGE=none (default on ANV): every set comes from the pools
     int gpl;                           // draws whose pipeline is building get a fast-linked one (vk_caps.gpl)
     struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4]; double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max; } g;
     int vs_outs_all;                   // TOTK_VS_OUTS: 0 union of paired fragment inputs, 1 (all) all 32 output locations
@@ -102,11 +105,24 @@ static struct {
     VkPipeStats stats;
 } P = {.lock = PLAT_MUTEX_INIT};
 
-// Builds into P.cache take it shared, vk_pipeline_save takes it to copy the cache out. Vulkan lets
-// vkGetPipelineCacheData run alongside builds into a cache created without the EXTERNALLY_SYNCHRONIZED bit, but
-// Intel's Windows driver (101.7085, Iris Xe) faults in it (igvk64.dll, reading 0x170) when the first autosave meets the
-// boot's pipeline builds (#681). Nothing is taken while it is held.
+// Builds into P.cache take it shared, a cache save takes it to copy the cache out. Vulkan lets vkGetPipelineCacheData
+// run alongside builds into a cache created without the EXTERNALLY_SYNCHRONIZED bit, but Intel's Windows driver
+// (101.7085, Iris Xe) faults in it (igvk64.dll, reading 0x170) when the first autosave meets the boot's pipeline
+// builds (#681). The exit saves always take it; the autosave takes it only where cache_lock says so
+// (TOTK_PIPE_CACHE_LOCK: auto, the default, is on for Intel's drivers, vendor 0x8086, Arc included; 1 everywhere; 0
+// nowhere), since a build on the drawing thread (a compute miss) waited for the whole copy, up to 55 ms for 120 MB.
+// LAS Recomp and Savage Wind Recomp take no lock against builds. Nothing is taken while it is held.
 static PlatMutex cache_use = PLAT_MUTEX_INIT;
+static int cache_lock = 1;    // the autosave takes cache_use (ensure_init decides)
+static int save_quiet = 1;    // TOTK_PIPE_SAVE_QUIET: autosaves in quiet windows (autosave_once)
+
+// A build's take of cache_use: one that waits for a save's copy is timed for the `waits:` line (VKW_PBUILD).
+static void cache_use_build(void) {
+    if (plat_mutex_trylock_shared(&cache_use)) return;
+    uint64_t t0 = plat_now_ns();
+    plat_mutex_lock_shared(&cache_use);
+    vk_wait_note(VKW_PBUILD, plat_now_ns() - t0);
+}
 
 typedef struct Layout {
     struct Layout *next;
@@ -191,6 +207,7 @@ static void cache_load(VkCtx *c) {
             size = 0;
         }
     }
+    if (size) rt_log("vk_pipeline: cache read: %.1f MB", (double)size / 1e6);
     VkPipelineCacheCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size,
                                     .pInitialData = size ? data : NULL};
     if (vkCreatePipelineCache(c->device, &ci, NULL, &P.cache) != VK_SUCCESS) {
@@ -224,9 +241,19 @@ static int ensure_init(void) {
                  : "vk_pipeline: graphics pipeline library off: draws wait for or skip pipelines that are building");
     const char *ps = cfg_get("TOTK_PUSH_STAGE"), *vo = cfg_get("TOTK_VS_OUTS");
     P.push_stage = ps && !strcmp(ps, "fs") ? GFX_STAGE_FS : GFX_STAGE_VS;
+    // Mesa's Intel driver gives a push set new descriptor memory whenever the previous one is still in use by the GPU
+    // and copies the whole previous set into it before the writes (Mesa src/intel/vulkan/anv_descriptor_set.c,
+    // anv_push_descriptor_set_init, copy_old_descriptors), for the template and the plain push alike. A push per draw
+    // pays that copy every time: on an Arc B580 it was 40-58% of the recording thread's cycles and held the Great Sky
+    // Island at 15-20 fps (#1226). Sets from the pools are written once and kept while the draws repeat them
+    // (vk_exec_draw.c bind_resources), so on a discrete GPU under ANV no set is pushed. Integrated Intel GPUs keep
+    // pushing: their copy reads system memory, and the pool path has not been timed there.
+    P.no_push = ps && *ps ? !strcmp(ps, "none") : vk_caps.anv_discrete;
     P.vs_outs_all = vo && !strcmp(vo, "all");
-    if (P.indep) rt_log("vk_pipeline: stage-independent layouts: vertex set 0, fragment set 1, %s set pushed; vertex outputs: %s",
-                        P.push_stage == GFX_STAGE_VS ? "vertex" : "fragment", P.vs_outs_all ? "all 32 locations" : "union of paired fragment inputs");
+    if (P.indep) rt_log("vk_pipeline: stage-independent layouts: vertex set 0, fragment set 1, %s; vertex outputs: %s",
+                        P.no_push ? "no set pushed" : P.push_stage == GFX_STAGE_VS ? "vertex set pushed" : "fragment set pushed",
+                        P.vs_outs_all ? "all 32 locations" : "union of paired fragment inputs");
+    else if (P.no_push) rt_log("vk_pipeline: no descriptor set pushed, every set comes from the pools");
     // vk_device.c enables every feature the GPU reports in this chain, so the query tells what is enabled.
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT e3 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
     VkPhysicalDeviceProvokingVertexFeaturesEXT pvf = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT,
@@ -323,6 +350,16 @@ static int ensure_init(void) {
     if (P.dyn_wmask) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT;
     if (P.dyn_a2c) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
     cache_load(c);
+    const char *cl = cfg_get("TOTK_PIPE_CACHE_LOCK");   // auto (default) | 1 | 0, see cache_use
+    int cl_auto = !cl || !*cl || !strcmp(cl, "auto");
+    if (!cl_auto && strcmp(cl, "0") && strcmp(cl, "1"))
+        rt_log("vk_pipeline: TOTK_PIPE_CACHE_LOCK=%s is not auto, 0 or 1: auto", cl), cl_auto = 1;
+    cache_lock = cl_auto ? c->props.vendorID == 0x8086 : !strcmp(cl, "1");
+    save_quiet = rt_knob("PIPE_SAVE_QUIET", "1") != 0;
+    rt_log("vk_pipeline: cache autosave %s builds (TOTK_PIPE_CACHE_LOCK=%s), %s (TOTK_PIPE_SAVE_QUIET=%d)",
+           cache_lock ? "holds back" : "runs beside", cl_auto ? "auto" : cl,
+           save_quiet ? "after 3 s without a new pipeline and 30 s since the last save, or after 120 s"
+                      : "every 20 s after new pipelines", save_quiet);
     rt_log("vk_pipeline: max push descriptors %u; dynamic vertex input %d, depth clamp %d, polygon mode %d, blend enable %d, "
            "blend equation %d, write mask %d, alpha to coverage %d; cache %s",
            P.max_push, P.dyn_vi, P.dyn_clamp, P.dyn_poly, P.dyn_blend_en, P.dyn_blend_eq, P.dyn_wmask, P.dyn_a2c,
@@ -873,6 +910,115 @@ out:
     return o;
 }
 
+// Discard with demote semantics (docs/maxwell.md 3.5). Maxwell's KIL keeps the fragment running as a helper, so the
+// derivatives its 2x2 quad takes afterwards stay defined; the translator emits OpKill, which ends the invocation, and
+// what the quad's other fragments then get from an implicit derivative (OpImageQueryLod, implicit-LOD samples, dFdx) is
+// undefined. Mesa keeps computing after a discard; AMD's Windows compiler does not, and TotK's cloud shader, which
+// discards where the scene is in front and then takes OpImageQueryLod for its noise textures, lost fog in the pixels
+// sharing a quad with a discarded one: a light fringe round every silhouette against clouds (issue #164).
+// Each OpKill whose block is a direct target of a selection header, and which an explicit derivative follows (below),
+// becomes OpDemoteToHelperInvocation plus a branch to that selection's merge block, so the fragment goes on computing
+// and writes nothing. An OpKill anywhere else (the end of a function, a switch case) stays. NULL: nothing to change.
+// Only kills that an OpImageQueryLod, an OpDPdx..OpFwidthCoarse or an OpFunctionCall (whose callee may take one)
+// follows later in the same function change: the cloud shader's fringe came from OpImageQueryLod. A demoted fragment
+// runs the rest of the shader, so demoting every kill made each alpha-tested draw (grass, foliage, hair) pay for its
+// discarded pixels; implicit-LOD samples after a kill, which nearly every alpha-tested shader takes, kept the OpKill
+// they had before demote existed, without a report. Program order stands for "after": a derivative in the other arm
+// of the kill's selection demotes too (harmless), one reached only by a loop's back edge does not (that kill keeps
+// its OpKill, as before demote).
+// On by default on AMD's own drivers, where the fringe shows; other drivers keep the translator's OpKill, their output
+// unchanged. TOTK_DEMOTE=1 or 0 (ini: demote) overrides on any driver that enables shaderDemoteToHelperInvocation
+// (vk_caps.demote, set in vk_device.c create_device); without the feature the module keeps OpKill, since the
+// capability would be invalid.
+static uint64_t demote_mods, demote_kept;   // modules with an OpKill: some kill demoted, every kill kept (atomics)
+
+// Logs the split of modules with an OpKill at each power of two of their count.
+static void demote_note(int demoted) {
+    uint64_t d = demoted ? __atomic_add_fetch(&demote_mods, 1, __ATOMIC_RELAXED) : __atomic_load_n(&demote_mods, __ATOMIC_RELAXED);
+    uint64_t k = demoted ? __atomic_load_n(&demote_kept, __ATOMIC_RELAXED) : __atomic_add_fetch(&demote_kept, 1, __ATOMIC_RELAXED);
+    uint64_t t = d + k;
+    if (!(t & (t - 1)))
+        rt_log("vk_pipeline: discard as demote: %llu shaders with a discard demote it, %llu keep it (no derivative after)",
+               (unsigned long long)d, (unsigned long long)k);
+}
+
+static uint32_t *spirv_demote(const uint32_t *w, uint64_t n, uint64_t *out_n) {
+    enum { OP_EXTENSION = 10, OP_CAPABILITY = 17, OP_FUNCTION_END = 56, OP_FUNCTION_CALL = 57, OP_IMAGE_QUERY_LOD = 105,
+           OP_DPDX = 207, OP_FWIDTH_COARSE = 215, OP_SELECTION_MERGE = 247, OP_LABEL = 248, OP_BRANCH = 249,
+           OP_BRANCH_CONDITIONAL = 250, OP_KILL = 252, OP_DEMOTE = 5380, CAP_DEMOTE = 5379 };
+    static const char ext_name[36] = "SPV_EXT_demote_to_helper_invocation";   // 35 characters and the terminator: 9 words
+    static int on = -1;
+    if (on < 0) {
+        on = vk_caps.demote && rt_knob("DEMOTE", vk_caps.amd && !vk_caps.mesa ? "1" : "0");
+        rt_log("vk_pipeline: discard as demote: %s, for discards a derivative follows (shaderDemoteToHelperInvocation "
+               "%d, TOTK_DEMOTE)", on ? "on" : "off", vk_caps.demote);
+    }
+    if (!on || n < 5) return NULL;
+    // Pass 1: check the words, count the kills, and note each function's last derivative (or call) by function order.
+    uint64_t kills = 0, nfn = 0, cap_fn = 8, last = 0;
+    uint64_t *fn_deriv = malloc(cap_fn * sizeof *fn_deriv);
+    if (!fn_deriv) return NULL;
+    for (uint64_t i = 5; i < n;) {
+        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
+        if (!l || i + l > n || (op == OP_CAPABILITY && l >= 2 && w[i + 1] == CAP_DEMOTE)) {   // malformed, or demotes already
+            free(fn_deriv);
+            return NULL;
+        }
+        kills += op == OP_KILL;
+        if (op == OP_IMAGE_QUERY_LOD || (op >= OP_DPDX && op <= OP_FWIDTH_COARSE) || op == OP_FUNCTION_CALL) last = i;
+        if (op == OP_FUNCTION_END) {
+            if (nfn == cap_fn) {
+                uint64_t *g = realloc(fn_deriv, 2 * cap_fn * sizeof *fn_deriv);
+                if (!g) { free(fn_deriv); return NULL; }
+                fn_deriv = g, cap_fn *= 2;
+            }
+            fn_deriv[nfn++] = last, last = 0;
+        }
+        i += l;
+    }
+    if (!kills) { free(fn_deriv); return NULL; }
+    uint32_t bound = w[3] < (1u << 22) ? w[3] : (1u << 22);
+    uint32_t *merge_of = calloc(bound ? bound : 1, sizeof *merge_of);   // label -> merge block of the selection that branches to it
+    uint32_t *o = malloc((n + 12 + 2 * kills) * 4);
+    if (!merge_of || !o) { free(merge_of), free(o), free(fn_deriv); return NULL; }
+    uint64_t on_w = 5, changed = 0, fn = 0;
+    uint32_t cur = 0, pending = 0;
+    int declared = 0;
+    memcpy(o, w, 5 * 4);
+    for (uint64_t i = 5; i < n;) {
+        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
+        const uint32_t *a = w + i + 1;
+        if (!declared && op != OP_CAPABILITY) {   // capabilities come first, extensions right after them
+            o[on_w++] = 2u << 16 | OP_CAPABILITY, o[on_w++] = CAP_DEMOTE;
+            o[on_w++] = 10u << 16 | OP_EXTENSION;
+            memcpy(o + on_w, ext_name, sizeof ext_name), on_w += 9;
+            declared = 1;
+        }
+        if (op == OP_LABEL && l >= 2) cur = a[0];
+        if (op == OP_BRANCH_CONDITIONAL && l >= 4 && pending) {
+            // The true and the false block lie directly in the selection; a target that is the merge block itself does not.
+            for (int k = 1; k <= 2; k++)
+                if (a[k] < bound && a[k] != pending) merge_of[a[k]] = merge_of[a[k]] ? ~0u : pending;   // two headers: leave it
+        }
+        pending = op == OP_SELECTION_MERGE && l >= 3 ? a[0] : 0;
+        uint32_t m = op == OP_KILL && cur < bound && fn < nfn && fn_deriv[fn] > i ? merge_of[cur] : 0;
+        if (m && m != ~0u && m != cur) {
+            o[on_w++] = 1u << 16 | OP_DEMOTE;
+            o[on_w++] = 2u << 16 | OP_BRANCH, o[on_w++] = m;
+            changed++;
+        } else {
+            memcpy(o + on_w, w + i, l * 4), on_w += l;
+        }
+        fn += op == OP_FUNCTION_END;
+        i += l;
+    }
+    free(merge_of), free(fn_deriv);
+    demote_note(changed != 0);
+    if (!changed) { free(o); return NULL; }
+    *out_n = on_w;
+    return o;
+}
+
 // True when the module declares a GroupNonUniform* or SubgroupBallot-style capability (lane masks assume 32 lanes).
 static int uses_subgroup_ops(const uint32_t *w, uint64_t words) {
     for (uint64_t i = 5; i < words;) {
@@ -899,6 +1045,9 @@ static VkShaderModule make_module(const uint32_t *w, uint64_t words) {
     uint64_t fixed_n = 0;
     uint32_t *fixed = spirv_fixup(w, words, &fixed_n);
     if (fixed) w = fixed, words = fixed_n;
+    uint64_t demoted_n = 0;
+    uint32_t *demoted = spirv_demote(w, words, &demoted_n);
+    if (demoted) free(fixed), fixed = demoted, w = demoted, words = demoted_n;
     VkShaderModuleCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)words * 4, .pCode = w};
     VkShaderModule m = VK_NULL_HANDLE;
     VkResult r = vkCreateShaderModule(P.device, &ci, NULL, &m);
@@ -964,6 +1113,7 @@ static int add_stage(Bindings *B, const GfxShader *s, uint32_t off) {
             uint32_t binding = r[i].binding + off, count = r[i].count ? r[i].count : 1;
             B->b[B->n] = (VkDescriptorSetLayoutBinding){binding, t, count, bit, NULL};
             B->pb[B->n] = (VkPipeBinding){(uint16_t)binding, (uint8_t)stage, (uint8_t)k, t, (uint16_t)count, bit, &r[i]};
+            B->pb[B->n].rc = r[i];
             B->n++;
         }
     }
@@ -1061,7 +1211,7 @@ static Layout *layout_get(Bindings *B) {
     if (!l) return NULL;
     l->hash = h, l->n = B->n;
     memcpy(l->b, B->b, B->n * sizeof *B->b);
-    l->push = total <= (int64_t)P.max_push;
+    l->push = !P.no_push && total <= (int64_t)P.max_push;
     VkDescriptorSetLayoutCreateInfo si = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                           .flags = l->push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0,
                                           .bindingCount = l->n, .pBindings = l->b};
@@ -1107,8 +1257,8 @@ static Layout *layout_pair(Bindings *B, Bindings *F) {
     if (!l) return NULL;
     l->hash = h, l->n = n, l->n0 = n0;
     memcpy(l->b, B->b, n * sizeof *B->b);
-    l->push = P.push_stage == GFX_STAGE_VS && tv <= (int64_t)P.max_push;
-    l->push1 = P.push_stage == GFX_STAGE_FS && F->n && tf <= (int64_t)P.max_push;
+    l->push = !P.no_push && P.push_stage == GFX_STAGE_VS && tv <= (int64_t)P.max_push;
+    l->push1 = !P.no_push && P.push_stage == GFX_STAGE_FS && F->n && tf <= (int64_t)P.max_push;
     VkDescriptorSetLayoutCreateInfo s0 = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                           .flags = l->push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0,
                                           .bindingCount = n0, .pBindings = l->b};
@@ -1186,6 +1336,27 @@ static uint32_t vs_outs(const GfxShader *vs, const GfxShader *fs, GfxShaderIo io
 
 // ---- pipeline cache table
 
+void vk_pipe_set_ranges(const VkPipeInfo *info, uint32_t lo[2], uint32_t hi[2]) {
+    uint32_t n_sets = info->n_sets ? info->n_sets : 1;
+    lo[0] = lo[1] = hi[0] = hi[1] = 0;
+    for (uint32_t s = 0, i0 = 0; s < n_sets && s < 2; s++) {
+        uint32_t i1 = i0;
+        while (i1 < info->n_bindings && (n_sets == 1 || info->bindings[i1].set == s)) i1++;
+        lo[s] = i0, hi[s] = i1, i0 = i1;
+    }
+}
+
+uint32_t vk_pipe_tex_mask(const VkPipeInfo *info) {
+    uint32_t m = 0;
+    for (uint32_t i = 0; i < info->n_bindings && i < 32; i++) {
+        const VkPipeBinding *b = &info->bindings[i];
+        if (b->kind == GFX_RES_TEX && b->type != VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER &&
+            b->type != VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER)
+            m |= 1u << i;
+    }
+    return m;
+}
+
 static Pipe *pipe_find(const void *key, size_t size, uint64_t h) {
     for (Pipe *p = pipes[h % PIPE_BUCKETS]; p; p = p->next)
         if (p->hash == h && p->key_size == size && MX_EQ(p->key, key, size)) return p;
@@ -1209,6 +1380,8 @@ static Pipe *pipe_add(const void *key, size_t size, uint64_t h, VkPipeline pipel
     p->info.push1 = l ? l->push1 : 0;
     p->info.n_sets = l && l->set1 ? 2 : 1;
     if (l) p->info.tpl[0] = l->tpl[0], p->info.tpl[1] = l->tpl[1];
+    vk_pipe_set_ranges(&p->info, p->info.set_lo, p->info.set_hi);
+    p->info.tex_mask = vk_pipe_tex_mask(&p->info);
     p->lay = l;
     Pipe **head = &pipes[h % PIPE_BUCKETS];
     p->next = *head;
@@ -1270,6 +1443,7 @@ static uint32_t target_wmask(const VkPipeState *s, int i) {
     uint32_t m = s->chmask.mask >> (4 * i) & 0xf;
     if (s->fs && !(gfx_shader_outputs(s->fs, NULL) >> i & 1)) m = 0;
     if (i == 1 && s->fs && P.f_dual_src && uses_src1(s)) m = 0;   // output 1 is the second blend source (spirv_dual_source)
+    if (!s->color_fmt[i] && vk_caps.null_attach) m = 0;   // an empty slot's dummy attachment (vk_exec.c) takes no writes
     return m;
 }
 
@@ -1305,6 +1479,9 @@ static void gkey_fill(const VkPipeState *s, GKey *k) {
             o[3] = (uint8_t)blend_factor(b->src_a), o[4] = (uint8_t)blend_factor(b->dst_a), o[5] = (uint8_t)blend_op(b->eq_a);
         }
     }
+    if (vk_caps.null_attach)   // empty slots get the dummy attachment's format (vk_exec.c null_attach_view)
+        for (int i = 0; i < k->n_color; i++)
+            if (k->color[i] == VK_FORMAT_UNDEFINED) k->color[i] = VK_EXEC_NULL_ATTACH_FMT;
     if (!P.dyn_vi) {
         VtxInput v;
         vertex_input(s, &v);
@@ -1458,7 +1635,7 @@ static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Lay
     if (k->fbl & 1) pi.flags |= VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT;
     if (k->fbl & 2) pi.flags |= VK_PIPELINE_CREATE_DEPTH_STENCIL_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT;
     uint64_t p0 = perf_begin();
-    plat_mutex_lock_shared(&cache_use);
+    cache_use_build();
     VkResult r = vkCreateGraphicsPipelines(P.device, P.cache, 1, &pi, NULL, &pipe);
     plat_mutex_unlock_shared(&cache_use);
     perf_end(PERF_PIPE, p0);   // counts on the render thread only, so background builds stay out of it
@@ -1611,7 +1788,7 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
         ri.depthAttachmentFormat = (VkFormat)k->depth, ri.stencilAttachmentFormat = (VkFormat)k->stencil;
         pi.pColorBlendState = &cb, pi.pMultisampleState = &ms;
     }
-    plat_mutex_lock_shared(&cache_use);
+    cache_use_build();
     if (vkCreateGraphicsPipelines(P.device, P.cache, 1, &pi, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
     plat_mutex_unlock_shared(&cache_use);
 out:
@@ -2425,17 +2602,29 @@ static void warm_builder(void *arg) {
 
 static void lb_start(const uint32_t pr_hist[16], const uint32_t fs_hist[4]);
 
+// The loading window's count of the boot prewarm's pipelines (loadwin.h lw_count): read without the lock, as a
+// progress figure only.
+static uint64_t prewarm_done(void *ctx) {
+    (void)ctx;
+    return (uint64_t)__atomic_load_n(&K.built, __ATOMIC_RELAXED) + __atomic_load_n(&K.failed, __ATOMIC_RELAXED);
+}
+
 void vk_pipeline_prewarm(void) {
     const char *gpu = rt_config()->gpu;
     uint32_t pr_hist[16] = {0}, fs_hist[4] = {0};   // library state of the recorded pipelines (lb_start)
     if (!A.on || (gpu && !strcmp(gpu, "null"))) return;
+    lw_begin(LW_GPU);
     if (!cfg_bool("TOTK_PIPE_PREBUILD")) {   // prebuild_start logs the off case
-        if (ensure_init()) lb_start(pr_hist, fs_hist);
+        int ready = ensure_init();
+        lw_end(LW_GPU);
+        if (ready) lb_start(pr_hist, fs_hist);
         return;
     }
     double t0 = now_ms();
     K.warm = 1;
-    if (!ensure_init() || !K.file_n) {
+    int ready = ensure_init();
+    lw_end(LW_GPU);
+    if (!ready || !K.file_n) {
         rt_log("vk_pipeline: prewarm: no pipeline keys (%s)", K.path[0] ? K.path : "<none>");
         if (P.ready) lb_start(pr_hist, fs_hist);
         return;
@@ -2503,6 +2692,8 @@ void vk_pipeline_prewarm(void) {
     plat_mutex_unlock(&P.lock);
     free(ids), free(sh);
 
+    lw_begin(LW_PIPELINES);
+    lw_count(LW_PIPELINES, queued, prewarm_done, NULL);
     PlatThread *t[64];
     int nt = 0;
     for (int i = 0; i < cpus && i < 64 && queued; i++)
@@ -2519,6 +2710,8 @@ void vk_pipeline_prewarm(void) {
     free(K.file);
     K.file = NULL;
     plat_mutex_unlock(&P.lock);
+    lw_count_end(LW_PIPELINES);
+    lw_end(LW_PIPELINES);
     lb_start(pr_hist, fs_hist);
 }
 
@@ -2548,7 +2741,7 @@ static VkPipeline compute_create(const GfxShader *cs, const Layout *l) {
                                       .layout = l->layout};
     pin_subgroup32(&ci.stage, &rqc, code, words);
     VkPipeline pipe = VK_NULL_HANDLE;
-    plat_mutex_lock_shared(&cache_use);
+    cache_use_build();
     if (vkCreateComputePipelines(P.device, P.cache, 1, &ci, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
     plat_mutex_unlock_shared(&cache_use);
     vkDestroyShaderModule(P.device, m, NULL);
@@ -3159,7 +3352,7 @@ uint32_t vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s) {
                       compare_op(d->sf_b));
     // NVN_POLYGON_OFFSET_ENABLE_* bit of the polygon mode in use: point 1, line 2, fill 4
     unsigned mode = pl->mode <= NVN_POLYGON_MODE_FILL ? pl->mode : NVN_POLYGON_MODE_FILL;
-    vkCmdSetDepthBiasEnable(cb, (pl->offset_en >> mode & 1) != 0);
+    vkCmdSetDepthBiasEnable(cb, (pl->offset_en >> mode & 1) || vk_pipeline_volume_bias(s));
     vkCmdSetRasterizerDiscardEnable(cb, s->raster_discard != 0);
     vkCmdSetPrimitiveRestartEnable(cb, s->prim_restart != 0);
     // The vertex bindings the draw reads: those of its vertex input, set here or made into the pipeline from the same
@@ -3193,6 +3386,35 @@ uint32_t vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s) {
     return streams;
 }
 
+// TotK marks the pixels inside its water volumes (seen at puddles) in a quarter-size mask: it draws a volume's front
+// faces with a LEQUAL depth test and no depth write, blending ONE/ONE with reverse subtract into one channel, against a
+// depth it rebuilt at that size from its linear depth. The volume's top face lies on the water surface, so the test
+// compares that surface with itself through two roundings and two sampling positions: on a puddle the face came out
+// up to 7 ulp in front of or behind the rebuilt depth, and up to about 0.6 of a pixel of its depth slope (64 ulp) behind
+// it. The camera's sub-millimetre idle motion moved that pattern every frame and the mask with it: the puddle's
+// reflection, which the mask turns on, flickered over a few hundred pixels a frame, and more with DLAA, whose jitter
+// moves the rebuilt depth but not the volume. Such a draw, when the game sets no polygon offset for it, gets a depth
+// bias toward the viewer of VOLUME_BIAS_UNITS plus VOLUME_BIAS_SLOPE times its depth slope (one pixel of it), so a
+// surface the face lies on counts as inside, as the test's equal case means; a surface farther from the face than a
+// pixel of its slope is decided as before. Only tests whose equal case passes (LEQUAL, GEQUAL) get the bias, toward
+// passing. The same pass also draws state-alike draws with GREATER, whose equal case fails: the volume's back faces
+// into the same channel and, in towns and in rain, another shader's front faces into the red channel. Biasing those
+// toward passing would turn the game's tie the other way, so they are left as the game sets them.
+// TOTK_VOLUME_MASK_BIAS=0 (test) leaves every such draw as the game sets it.
+int vk_pipeline_volume_bias(const VkPipeState *s) {
+    static int knob = -1;
+    if (knob < 0) knob = rt_knob("VOLUME_MASK_BIAS", "1");
+    if (!RT_KNOB_ON(knob)) return 0;
+    const poly_st *pl = &s->poly;
+    const ds_st *d = &s->ds;
+    const blend_st *b = &s->blend[0];
+    unsigned mode = pl->mode <= NVN_POLYGON_MODE_FILL ? pl->mode : NVN_POLYGON_MODE_FILL;
+    if (!d->dt || d->dw || (pl->offset_en >> mode & 1) || !(s->color.blend_en & 1) ||
+        b->eq_rgb != NVN_BLEND_EQUATION_REVERSE_SUB || b->src_rgb != NVN_BLEND_FUNC_ONE || b->dst_rgb != NVN_BLEND_FUNC_ONE)
+        return 0;
+    return d->df == NVN_DEPTH_FUNC_LEQUAL ? -1 : d->df == NVN_DEPTH_FUNC_GEQUAL;
+}
+
 // The values vk_pipeline_set_dynamic records for a state, as the commands take them.
 typedef struct {
     VkCullModeFlags cull;
@@ -3221,7 +3443,7 @@ static void dyn_vals(const VkPipeState *s, DynVals *o) {
     o->sop[1][0] = stencil_op(d->fail_b), o->sop[1][1] = stencil_op(d->zpass_b), o->sop[1][2] = stencil_op(d->zfail_b);
     o->scmp[0] = compare_op(d->sf_f), o->scmp[1] = compare_op(d->sf_b);
     unsigned mode = pl->mode <= NVN_POLYGON_MODE_FILL ? pl->mode : NVN_POLYGON_MODE_FILL;
-    o->bias = (pl->offset_en >> mode & 1) != 0;
+    o->bias = (pl->offset_en >> mode & 1) || vk_pipeline_volume_bias(s);
     o->discard = s->raster_discard != 0, o->restart = s->prim_restart != 0;
     o->clamp = s->depth_clamp != 0, o->a2c = s->ms.a2c != 0;
     o->poly = polygon_mode(pl->mode);
@@ -3247,7 +3469,41 @@ static _Thread_local struct {
     uint32_t streams;
 } DC;
 
-uint32_t vk_pipeline_set_dynamic_delta(VkCommandBuffer cb, const VkPipeState *s, int valid, uint32_t *cmds) {
+// A vertex input kept with a pipeline instance (vk.h vk_pipeline_set_dynamic_delta): the vertex shader it was built for,
+// the bindings it reads and the descriptions, packed (a: n_attr attributes, then n_bind bindings).
+struct VkVtxIn {
+    const GfxShader *vs;
+    uint32_t streams, n_attr, n_bind;
+    VkVertexInputAttributeDescription2EXT a[];
+};
+static uint64_t vi_used, vi_made, vi_checked, vi_differ;   // vi_check's counts (vk_pipeline_vi_log)
+
+static const VkVertexInputBindingDescription2EXT *vi_binds(const VkVtxIn *k) {
+    return (const VkVertexInputBindingDescription2EXT *)(const void *)(k->a + k->n_attr);
+}
+
+static VkVtxIn *vi_keep(const GfxShader *vs, const VtxInput *v, uint32_t streams) {
+    VkVtxIn *k = malloc(sizeof *k + sizeof v->a[0] * v->n_attr + sizeof v->b[0] * v->n_bind);
+    if (!k) rt_fatal("vk_pipeline: out of memory (vertex input)");
+    k->vs = vs, k->streams = streams, k->n_attr = v->n_attr, k->n_bind = v->n_bind;
+    memcpy(k->a, v->a, sizeof v->a[0] * v->n_attr);
+    memcpy((void *)vi_binds(k), v->b, sizeof v->b[0] * v->n_bind);
+    return k;
+}
+
+static int vi_same(const VkVtxIn *k, const VtxInput *v, uint32_t streams) {
+    return k->streams == streams && k->n_attr == v->n_attr && k->n_bind == v->n_bind &&
+           !memcmp(k->a, v->a, sizeof v->a[0] * v->n_attr) && !memcmp(vi_binds(k), v->b, sizeof v->b[0] * v->n_bind);
+}
+
+void vk_pipeline_vi_log(void) {
+    rt_log("vk_pipeline: vertex input kept with the pipeline instance (TOTK_PIPE_KEEP: vertex input): %llu recorded from a kept one, "
+           "%llu kept, %llu compared with a build, %llu differed", (unsigned long long)vi_used,
+           (unsigned long long)vi_made, (unsigned long long)vi_checked, (unsigned long long)vi_differ);
+}
+
+uint32_t vk_pipeline_set_dynamic_delta(VkCommandBuffer cb, const VkPipeState *s, int valid, VkVtxIn **vi, int vi_check,
+                                       uint32_t *cmds) {
     *cmds = 0;
     if (!ensure_init()) return VK_PIPE_ALL_BINDINGS;
     if (!valid) {   // a new command buffer, or one whose dynamic state someone else set: everything, as before
@@ -3281,12 +3537,30 @@ uint32_t vk_pipeline_set_dynamic_delta(VkCommandBuffer cb, const VkPipeState *s,
     // (vertex_input): a draw that keeps all three keeps it, and the bindings it reads.
     if (s->vs != DC.vs || MX_NE(s->vattr, DC.vattr, sizeof DC.vattr) || MX_NE(s->vstream, DC.vstream, sizeof DC.vstream)) {
         uint32_t streams = VK_PIPE_ALL_BINDINGS;
-        if (s->vs) {
-            VtxInput vi;
-            vertex_input(s, &vi);
-            if (P.dyn_vi) rec_vertex_input(P.set_vi, cb, vi.n_bind, vi.b, vi.n_attr, vi.a), k++;
+        // TOTK_PIPE_VI: the instance's kept description, the one vertex_input made from the same three inputs
+        const VkVtxIn *kept = vi && *vi && (*vi)->vs == s->vs ? *vi : NULL;
+        if (s->vs && kept && !vi_check) {
+            if (P.dyn_vi) rec_vertex_input(P.set_vi, cb, kept->n_bind, vi_binds(kept), kept->n_attr, kept->a), k++;
+            streams = kept->streams;
+            vi_used++;
+        } else if (s->vs) {
+            VtxInput b;
+            vertex_input(s, &b);
+            if (P.dyn_vi) rec_vertex_input(P.set_vi, cb, b.n_bind, b.b, b.n_attr, b.a), k++;
             streams = 0;
-            for (uint32_t i = 0; i < vi.n_bind; i++) streams |= 1u << vi.b[i].binding;
+            for (uint32_t i = 0; i < b.n_bind; i++) streams |= 1u << b.b[i].binding;
+            if (kept) {   // check
+                vi_checked++;
+                if (!vi_same(kept, &b, streams)) {
+                    if (vi_differ++ < 8)
+                        rt_log("vk_pipeline: TOTK_PIPE_KEEP=check (vertex input): the kept vertex input of vertex shader %p differs from "
+                               "a build (%u/%u attributes, %u/%u bindings)", (const void *)s->vs, kept->n_attr, b.n_attr,
+                               kept->n_bind, b.n_bind);
+                    free(*vi), *vi = vi_keep(s->vs, &b, streams);
+                }
+            } else if (vi) {
+                free(*vi), *vi = vi_keep(s->vs, &b, streams), vi_made++;
+            }
         }
         DC.vs = s->vs, DC.streams = streams;
         MX_CPY(DC.vattr, s->vattr, sizeof DC.vattr), MX_CPY(DC.vstream, s->vstream, sizeof DC.vstream);
@@ -3353,9 +3627,10 @@ static void cache_save(int wait) {
         return;
     }
     uint64_t t0 = qpc();
+    int locked = wait || cache_lock;
     if (wait) {
         plat_mutex_lock(&cache_use);
-    } else {
+    } else if (locked) {
         // The autosave never queues for cache_use: a queued exclusive request on an SRW lock holds back new shared
         // ones, so the drawing thread's next build would wait for a worker's build to end. It tries for about 2 s
         // and otherwise saves on its next round.
@@ -3370,13 +3645,30 @@ static void cache_save(int wait) {
     uint64_t t1 = qpc();
     size_t size = 0;
     void *data = NULL;
-    int ok = vkGetPipelineCacheData(P.device, P.cache, &size, NULL) == VK_SUCCESS && size && (data = malloc(size)) &&
-             vkGetPipelineCacheData(P.device, P.cache, &size, data) == VK_SUCCESS;
-    plat_mutex_unlock(&cache_use);
-    // The copy time is how long a pipeline build on the drawing thread (a compute miss, under P.lock) can wait for
-    // this save; the wait is how long the save waited for builds in flight.
-    rt_log("vk_pipeline: cache %s: %.1f MB copied in %.1f ms, after %.1f ms waiting for builds", wait ? "save" : "autosave",
-           (double)size / 1e6, ms_since(t1), (double)(t1 - t0) / 1e6);
+    int ok = 0, short_n = 0;
+    // Without cache_use builds may grow the cache between the size query and the copy: the copy gets 1/16 more room
+    // and, when that is not enough (VK_INCOMPLETE), up to 3 more tries; data that never fit is not written, so the file
+    // keeps the last whole copy (Savage Wind Recomp device.c pc_write sizes it the same way).
+    for (int tries = 0; tries < 4 && !ok; tries++) {
+        size_t need = 0;
+        if (vkGetPipelineCacheData(P.device, P.cache, &need, NULL) != VK_SUCCESS || !need) break;
+        size = locked ? need : need + need / 16;
+        free(data);
+        if (!(data = malloc(size))) break;
+        VkResult r = vkGetPipelineCacheData(P.device, P.cache, &size, data);
+        if (r == VK_SUCCESS) ok = 1;
+        else if (r == VK_INCOMPLETE) short_n++;
+        else break;
+    }
+    if (locked) plat_mutex_unlock(&cache_use);
+    uint64_t copy_ns = qpc() - t1;
+    vk_wait_note(VKW_PCOPY, copy_ns);
+    // The copy time is how long a pipeline build (a compute miss on the drawing thread, under P.lock) can wait for
+    // this save when it holds cache_use; the wait is how long the save waited for builds in flight.
+    rt_log("vk_pipeline: cache %s: %.1f MB copied in %.1f ms, after %.1f ms waiting for builds%s%s",
+           wait ? "save" : "autosave", (double)size / 1e6, copy_ns / 1e6, (double)(t1 - t0) / 1e6,
+           locked ? "" : " (builds not held back)", ok ? "" : short_n ? ": the cache kept growing, not written" : ": failed");
+    if (short_n) rt_log("vk_pipeline: cache copy came up short %d times (VK_INCOMPLETE)", short_n);
     if (ok && !plat_file_write_atomic(P.cache_path, data, size)) rt_log("vk_pipeline: cannot write %s", P.cache_path);
     free(data);
     plat_mutex_unlock(&save_lock);
@@ -3385,18 +3677,35 @@ static void cache_save(int wait) {
 void vk_pipeline_save(void) { cache_save(1); }
 
 // The game never shuts the device down (boot.c and the window end the process), so the cache is saved while it
-// runs: at most every 20 s, and only after new pipelines were built. New pipeline keys are appended every 2 s.
+// runs, only after new pipelines were built. TOTK_PIPE_SAVE_QUIET=1 (default) saves in a quiet window: 3 s without a
+// new pipeline and 30 s since the last save (the first counts from the autosave thread's start, so it misses the
+// boot's builds), or 120 s since it whatever the builds do, as Savage Wind Recomp device.c pc_saver does; a save
+// during a burst of builds is the one a build meets. 0 saves every 20 s after new pipelines, as before. New pipeline
+// keys are appended every 2 s either way. The 500 ms poll is the resolution of "without a new pipeline".
 static void autosave_once(void) {
-    static uint64_t last_n, last_ms, last_keys;
+    static uint64_t last_n, last_ms, last_keys, seen_n, last_new_ms;
     if (!P.ready) return;
     uint64_t now = plat_now_ms();
     if (*(volatile uint32_t *)&K.pend_n && now - last_keys >= 2000) last_keys = now, keys_flush();
     gfx_shader_record_flush(0);
-    if (now - last_ms < 20000) return;
+    if (!save_quiet) {
+        if (now - last_ms < 20000) return;
+        VkPipeStats s;
+        vk_pipeline_stats(&s);
+        if (s.graphics + s.compute == last_n) return;
+        last_n = s.graphics + s.compute, last_ms = now;
+        cache_save(0);
+        return;
+    }
     VkPipeStats s;
     vk_pipeline_stats(&s);
-    if (s.graphics + s.compute == last_n) return;
-    last_n = s.graphics + s.compute, last_ms = now;
+    uint64_t n = s.graphics + s.compute;
+    if (!last_ms) last_ms = now;
+    if (n != seen_n) seen_n = n, last_new_ms = now;
+    if (n == last_n) return;
+    uint64_t since = now - last_ms;
+    if (since < 120000 && (since < 30000 || now - last_new_ms < 3000)) return;
+    last_n = n, last_ms = now;
     cache_save(0);
 }
 
