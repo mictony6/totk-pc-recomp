@@ -878,7 +878,7 @@ static void *plain_mod_heapdef(size_t *n, const char **who) {
     return NULL;
 }
 static void heapdef_overlay(void) {
-    if (!res_heap_extra_kib() && !res_tex_heap_extra_bytes()) return;
+    if (!res_heap_extra_kib() && !res_tex_heap_extra_bytes() && !photo_heap_extra_kib()) return;
     static const char keeps[] = "the game keeps its own resolution";
     Overlay *base;
     size_t n;
@@ -916,12 +916,12 @@ static void camera_overlay(void) {
     if (ok && serve_generated(CAMPACK, base, out, out_n, "camera", "camera speed", keeps)) cam_pack_served();
 }
 
-// The Bootup pack with the camera photos' size limit raised (photo_quality.c). The base is an overlay that replaces the
+// The Bootup pack with the camera photos' size limit raised and their size set (photo_quality.c). The base is an overlay that replaces the
 // pack (a mod's Bootup changes, such as FXAA off, stay), else the RomFS original; the dictionary is the served one.
 #define BOOTPACK "Pack/Bootup.Nin_NX_NVN.pack.zs"
 static void photo_overlay(void) {
-    if (!photo_hq_wanted()) return;
-    static const char keeps[] = "the photos keep the game's size limit";
+    if (!photo_overlay_wanted()) return;
+    static const char keeps[] = "the photos keep the game's size and size limit";
     Overlay *base, *dic_base;
     size_t n, dn;
     void *in = read_served(BOOTPACK, &base, &n, keeps), *out = NULL;
@@ -930,7 +930,7 @@ static void photo_overlay(void) {
     int ok = in && dic && photo_pack_build(in, n, dic, dn, &out, &out_n);
     free(in);
     free(dic);
-    if (ok) serve_generated(BOOTPACK, base, out, out_n, "photo", "camera photo size limit", keeps);
+    if (ok) serve_generated(BOOTPACK, base, out, out_n, "photo", "camera photo size and size limit", keeps);
 }
 
 // The button prompts' folders (input_prompts_folder) and whether each had a manifest next to romfs-index.bin at start;

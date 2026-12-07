@@ -16,7 +16,8 @@ of the 2 MiB-aligned module slot free); the runtime commits it and owns its cont
 (runtime/resolution.c res_init), +56..59 the camera's aspect ratio (runtime/resolution.c res_init, set aspect), +60..63
 the field-of-view factor (runtime/resolution.c res_fov_live, set fov), +92..95 the sun shadow map size
 (runtime/resolution.c shadow_init, set shadow), +96..99 the grass distance factor (runtime/resolution.c
-res_grass_live, set grassdist). A new set takes words outside these.
+res_grass_live, set grassdist), +136..147 the camera photo icon square (runtime/photo_quality.c photo_page_init, set
+photo_size). A new set takes words outside these.
 
 The replacement words are lifted at the site's address in place of the original instruction, and the generated C reads
 `if (rt_patch_on[<set>]) { replacement } else { original }`: one byte load and a branch per executed site. Several

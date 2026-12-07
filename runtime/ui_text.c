@@ -102,6 +102,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                 "sharper. Above 1024 the shadows cost more GPU time and video memory; 256 is coarser than the "
                                 "game's own and is for integrated GPUs short of memory bandwidth.",
     [UI_MENU_SHADOW_RES_GAME] = "Game (changes)",
+    [UI_MENU_PHOTO_RES] = "Camera photo size",
+    [UI_MENU_PHOTO_RES_DESC] = "Size of the photos the camera takes, for the album and the Hyrule Compendium. The camera "
+                               "draws the scene at this size, so a larger photo has more detail. Larger photos take "
+                               "more memory. Game version 1.4.3 only.",
+    [UI_MENU_PHOTO_RES_GAME] = "1280x720 (game)",
     [UI_MENU_ANISO] = "Texture filtering",
     [UI_MENU_ANISO_DESC] = "Anisotropic filtering of surface textures: ground, roads and walls seen at a shallow angle stay sharp into the distance instead of blurring. Game: the level the game asks for, as on the Switch.",
     [UI_MENU_ANISO_GAME] = "Game",

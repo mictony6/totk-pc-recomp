@@ -2142,7 +2142,9 @@ void vk_write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, co
     Tex *e = entry_of(t);
     if (e && e->pub.mirrored) {
         if (!storage_texels(t, &g, r, (uint8_t *)src, 1))
-            log_limited(&n_bad, "WriteTexels: region outside level %u of texture %#llx", g.level, (unsigned long long)e->pub.addr);
+            log_limited(&n_bad, "WriteTexels: region %d,%d %dx%d outside level %u of texture %#llx (%ux%u format %#x)",
+                        r->xoffset, r->yoffset, r->width, r->height, g.level, (unsigned long long)e->pub.addr,
+                        (unsigned)t->d.width, (unsigned)t->d.height, t->d.format);
         vk_guest_written((uintptr_t)t->mem, t->L.size);
         if (e->pub.gpu_owned) image_texels(e, &g, r, (uint8_t *)src, 1);
         else if (e->uploaded) e->wt_n++;

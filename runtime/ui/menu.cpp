@@ -549,6 +549,12 @@ static void row_shadow_res(void) {
     opt_choice_list("TOTK_SHADOW_RES", UI_MENU_SHADOW_RES, vals, names, N, UI_MENU_SHADOW_RES_DESC);
 }
 
+static void row_photo_res(void) {
+    static const char *const vals[] = {"720", "900", "1080", "1440"};
+    const char *names[] = {menu_text(UI_MENU_PHOTO_RES_GAME), "1600x900", "1920x1080", "2560x1440"};
+    opt_choice_list("TOTK_PHOTO_RES", UI_MENU_PHOTO_RES, vals, names, 4, UI_MENU_PHOTO_RES_DESC);
+}
+
 static void row_shadow_scale(void) {
     static const char *const vals[] = {"1", "2", "3", "4"};
     static const char *const names[] = {"960 (1x)", "1920 (2x)", "2880 (3x)", "3840 (4x)"};
@@ -801,6 +807,7 @@ static void tab_game(float scale) {
     static const UiTextId mode[] = {UI_MENU_MODE_DOCKED, UI_MENU_MODE_HANDHELD};
     opt_choice("TOTK_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
     opt_toggle("TOTK_ASSUME_FOCUS", UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC);
+    row_photo_res();
     row_play_time();
     opt_end();
 }

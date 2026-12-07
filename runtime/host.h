@@ -284,11 +284,20 @@ int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, 
                                                            // Pack/Actor/PlayerCamera.pack.zs with the camera speeds
                                                            // multiplied, malloc'd; 0 = factor 1 or cannot (logged)
 void cam_pack_served(void);                                // romfs.c serves the multiplied pack
-// ---- photo quality (photo_quality.c): TOTK_PHOTO_HQ
-int photo_hq_wanted(void);                                 // the camera's photos may take 1 MiB (else 64 KiB)
+// ---- photo quality (photo_quality.c): TOTK_PHOTO_HQ, TOTK_PHOTO_RES
+int photo_hq_wanted(void);                                 // the camera's photos may take 512 KiB (else 64 KiB)
+void photo_size(uint32_t *w, uint32_t *h);                // the camera photo's size photo_res asks for (1280x720 at 720)
+void photo_page_init(void);                                // the icon square at patch page +136 (set photo_size)
+int photo_overlay_wanted(void);                            // photo_hq on or photo_res not 720: romfs.c serves the pack
+uint64_t photo_heap_need(const char *path);                // a stored photo's resource heap (set photo_size)
+void photo_shrink_saves(const char *save);                // stored photos above photo_res scaled down (fs_host.c)
+int photo_shrink(const char *path, uint32_t w, uint32_t h, uint32_t limit);   // photo_shrink_win.cpp: 1 if replaced
+uint64_t photo_heap_extra_kib(void);                      // added to GameUI and to UI for photo_res; 0 at 720
+uint64_t photo_work_extra_bytes(void);                     // added to AglWork and Graphics for photo_res
+uint64_t photo_pool_extra_kib(void);                       // all the photo_res heap growth, for the application pool
 int photo_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
                                                            // Pack/Bootup.Nin_NX_NVN.pack.zs with the photo size limit
-                                                           // raised, malloc'd; 0 = off or cannot (logged)
+                                                           // and size changed, malloc'd; 0 = off or cannot (logged)
 // ---- pack members (pack_edit.c)
 int pack_u32(const uint8_t *p, size_t n, size_t off, uint32_t *v);   // the u32 at p[off], 0 when out of p[0..n)
 int pack_sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);

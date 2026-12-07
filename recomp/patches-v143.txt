@@ -1224,3 +1224,47 @@ site shutter main 25e55d0 bc605900 bc605900 f9402ea9 927ef529 39400129 1e230123 
 #   fmov s2, #1.0; fsub s1, s2, s1; movi d4, #0; fmaxnm s1, s1, s4; fminnm s1, s1, s2; fmul s1, s1, s1;
 #   mov w9, #0x1eb8; movk w9, #0x3d85, lsl #16; fmov s4, w9 (0.065); fmul s1, s1, s4; fmul s1, s1, s3;
 #   fmadd s0, s0, s1, s0
+
+# Camera photo colour at full resolution. ui::SerializeCapture (main+0x207bee0) hands the JPEG writer an encoder setting
+# whose low word is the nn::image::JpegSamplingRatio, built at main+0x207bf4c as 2 (4:2:0: colour at half width and half
+# height) with quality 50 in the high word. The SDK's encoder (nn::image::JpegEncoder::Encode, its table at sdk+0x9111b4)
+# maps 0 to 1x1 sampling, so 0 keeps every pixel's colour: red and green edges stay sharp. The size search that
+# follows still lowers the quality until the file fits the limit. Its own switch, photo_color (TOTK_PHOTO_COLOR).
+set photo_color TOTK_PHOTO_COLOR 1
+site photo_color main 207bf4c d2800048 d2800008   # mov x8, #2 -> mov x8, #0
+
+# Camera photo render size (runtime/photo_size.c photo_render_size). The camera draws the scene into a picture of its
+# own (gsys::CopyLayerTexture), made once a scene loads at main+0xb71b30 (main+0xb7479c with w1 x w2 and heap x4, kept
+# at [obj+0xb18]) at a fixed 1280x720; the photo is then stretched from that picture to the ScreenCaptureSettingTable
+# Size photo_res sets, so a larger Size alone adds no detail. The bl at main+0xb71b2c (in place of mov x4, x22) goes to
+# a host function that sets w1 x w2 to the photo's size and performs the mov. The picture comes from the scene heap
+# ("CreateModelScene"), which takes what is left of its parent "ゲームグラフィックス" when a scene loads: resolution.c
+# grows that parent for photo_res, or the larger picture finds no room and the photo comes out white. The generated
+# function writes the local x1 back to the CPU state before the call and reloads it after one, keeps x2 and x4 in the
+# CPU state, and saved x30 in its prologue.
+set photo_size TOTK_PHOTO_RES 720
+site photo_size main b71b2c aa1603e4 94bdb909            # mov x4, x22 -> bl page+0xf50
+# The same set keeps the Hyrule Compendium icon (PictureBookIcon, 168x168) on the middle of the photo. For that capture
+# (target 7, main+0x416414) the game draws the camera picture onto the icon scaled by its width / 422 about the point
+# (640, 360) of the picture: the middle 422x422 square of a 1280x720 picture fills the icon. With a larger picture
+# that point lay up and left of the middle and the square was a smaller share of the picture, so the icon showed the
+# sky beside the target. The three constants (422.0, -640.0, -360.0) are read from page +136, +140 and +144 instead,
+# multiplied by the photo's width / 1280 (runtime/photo_quality.c photo_page_init; the game's values at 720), so the
+# same share of the photo's middle fills the icon. x8 only carries each constant to the fmov after it.
+site photo_size main 416430 52a87a68 @page:x8 b9408908   # mov w8, #422.0  -> ldr w8, [page+136]
+site photo_size main 416450 52b88408 @page:x8 b9408d08   # mov w8, #-640.0 -> ldr w8, [page+140]
+site photo_size main 416478 52b87688 @page:x8 b9409108   # mov w8, #-360.0 -> ldr w8, [page+144]
+# The same set gives the album's and the Compendium's photos room to be decoded. The game loads each stored photo
+# (album/<n>_Photo.jpg, _Thumb.jpg, picturebook/<name>_Detail.jpg, _Icon.jpg) as a resource into a heap of its own,
+# sized by main+0x15e1f0 for the game's photo sizes: album/072_Thumb.jpg at 320x184 got 0x580e8 bytes, short of the
+# picture decoded twice (the decoder's copy and the texture, main+0xda7680), and the game stopped when it opened the
+# album after a shot (its texture got no storage: nvn: texture handle ids out of range). After each of the six calls,
+# where the caller loads w8 from the unit, a host function (runtime/photo_size.c resource_size) performs the load the bl
+# replaced and raises the size for those files to what photo_res makes them need (photo_quality.c photo_heap_need).
+# Both functions save x30 in their prologue.
+site photo_size main 2899450 b9400a88 94491abc           # ldr w8, [x20, #8] -> bl page+0xf40
+site photo_size main 2891d8c b9400a68 94493869           # ldr w8, [x19, #8] -> bl page+0xf30
+site photo_size main 15586c b9400b48 94e629ad            # ldr w8, [x26, #8] -> bl page+0xf20
+site photo_size main 155b70 b9400b48 94e628ec            # ldr w8, [x26, #8] -> bl page+0xf20
+site photo_size main 5459bc b9400a68 94d6695d            # ldr w8, [x19, #8] -> bl page+0xf30
+site photo_size main daae90 b9400a68 94b4d428            # ldr w8, [x19, #8] -> bl page+0xf30

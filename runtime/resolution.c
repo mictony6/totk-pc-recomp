@@ -410,9 +410,9 @@ int res_heapdef_plain(const void *in, size_t n) {
 }
 
 int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n) {
-    uint64_t extra = res_heap_extra_kib(), tex = tex_heap_extra_kib();
+    uint64_t extra = res_heap_extra_kib(), tex = tex_heap_extra_kib(), ui = photo_heap_extra_kib();
     *out = NULL;
-    if (!extra && !tex) return 0;
+    if (!extra && !tex && !ui) return 0;
     Byml b;
     uint32_t heaps = 0;
     size_t dta_at = 0, gfx_at = 0;
@@ -432,10 +432,10 @@ int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n) {
     int32_t dta2 = dta + (int32_t)extra, gfx2 = gfx + (int32_t)extra;
     memcpy(b.p + dta_at, &dta2, 4);
     memcpy(b.p + gfx_at, &gfx2, 4);
+    static const char parent[] = "\xe3\x82\xb2\xe3\x83\xbc\xe3\x83\xa0\xe3\x82\xb0\xe3\x83\xa9\xe3\x83\x95"
+                                 "\xe3\x82\xa3\xe3\x83\x83\xe3\x82\xaf\xe3\x82\xb9";   // ゲームグラフィックス
     int32_t th = 0, th2 = 0, gg = 0, gg2 = 0;
     if (tex) {   // TOTK_TEX_HEAP_EXTRA_MB: the world texture heap and its parent grow by the same amount
-        static const char parent[] = "\xe3\x82\xb2\xe3\x83\xbc\xe3\x83\xa0\xe3\x82\xb0\xe3\x83\xa9\xe3\x83\x95"
-                                     "\xe3\x82\xa3\xe3\x83\x83\xe3\x82\xaf\xe3\x82\xb9";   // ゲームグラフィックス
         size_t th_at = heap_size_field(&b, heaps, "TextureHeap"), gg_at = heap_size_field(&b, heaps, parent);
         if (th_at && gg_at) {
             memcpy(&th, b.p + th_at, 4);
@@ -452,6 +452,34 @@ int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n) {
             }
         }
     }
+    int32_t gu = 0, gu2 = 0, u = 0, u2 = 0, pg = 0, pg2 = 0, aw = 0, aw2 = 0;
+    if (ui) {   // photo_res (photo_quality.c photo_heap_extra_kib): both UI heaps and the graphics heap grow by the amount
+        size_t gu_at = heap_size_field(&b, heaps, "GameUI"), u_at = heap_size_field(&b, heaps, "UI"),
+               pg_at = heap_size_field(&b, heaps, parent);
+        if (pg_at) {   // the scene heap the camera's picture comes from takes what this one has left (photo_size.c)
+            memcpy(&pg, b.p + pg_at, 4);
+            pg2 = pg + (int32_t)ui;
+            memcpy(b.p + pg_at, &pg2, 4);
+        }
+        size_t aw_at = heap_size_field(&b, heaps, "AglWork");
+        if (aw_at) {   // the decode heap of a picture on a model, the house gallery's frame (photo_quality.c)
+            int32_t work = (int32_t)(photo_work_extra_bytes() >> 10);
+            memcpy(&aw, b.p + aw_at, 4);
+            aw2 = aw + work, gfx2 += work;
+            memcpy(b.p + aw_at, &aw2, 4);
+            memcpy(b.p + gfx_at, &gfx2, 4);
+        }
+        if (gu_at && u_at) {
+            memcpy(&gu, b.p + gu_at, 4);
+            memcpy(&u, b.p + u_at, 4);
+            gu2 = gu + (int32_t)ui, u2 = u + (int32_t)ui;
+            memcpy(b.p + gu_at, &gu2, 4);
+            memcpy(b.p + u_at, &u2, 4);
+        } else {
+            rt_log("resolution: the HeapDef table has no GameUI / UI sizes; photo_res keeps the game's UI heaps");
+            ui = 0;
+        }
+    }
     size_t cap = ZSTD_compressBound(b.n);
     void *z = malloc(cap);
     size_t zn = z ? ZSTD_compress(z, cap, b.p, b.n, 9) : 0;
@@ -462,12 +490,15 @@ int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n) {
     }
     *out = z;
     *out_n = zn;
-    if (extra)
-        rt_log("resolution: HeapDef DynamicTextureAllocatorMem %d -> %d KiB, Graphics %d -> %d KiB", dta, dta2, gfx,
-               gfx2);
+    if (extra || aw2 != aw)
+        rt_log("resolution: HeapDef DynamicTextureAllocatorMem %d -> %d KiB, Graphics %d -> %d KiB, AglWork %d -> %d KiB",
+               dta, dta2, gfx, gfx2, aw, aw2);
     if (tex)
         rt_log("resolution: HeapDef TextureHeap %d -> %d KiB and its parent %d -> %d KiB (TOTK_TEX_HEAP_EXTRA_MB or a "
                "mod's HeapDef)", th, th2, gg, gg2);
+    if (ui)
+        rt_log("resolution: HeapDef GameUI %d -> %d KiB, UI %d -> %d KiB, graphics %d -> %d KiB (photo_res)", gu, gu2, u,
+               u2, pg, pg2);
     return 1;
 }
 
@@ -523,6 +554,7 @@ static void res_splash_fade(void) {
 }
 
 void res_init(void) {
+    photo_page_init();
     res_shadow_range();
     res_splash_fade();
     if (!bigger()) {

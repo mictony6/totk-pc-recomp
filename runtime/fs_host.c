@@ -496,6 +496,7 @@ static void work_create(void) {
     if (remove_tree(work_root) || copy_tree(newest_save(), work_root, NULL, 0, &n, &linked, &bytes))
         rt_fatal("fs: cannot make the save working copy");
     rt_log("host save working copy: %d files, %.1f MiB", n, bytes / 1048576.0);
+    photo_shrink_saves(work_root);   // before the game reads a photo larger than photo_res can hold (photo_quality.c)
 }
 
 // The last save unmount: changes no Commit took are dropped.
