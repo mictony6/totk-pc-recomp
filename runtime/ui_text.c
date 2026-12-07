@@ -245,10 +245,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
                                   "Takes effect at the next start.",
-    [UI_MENU_GRASS_RANGE] = "Grass range",
-    [UI_MENU_GRASS_RANGE_DESC] = "How far around the camera grass grows (the game's: 62.5 m). Higher keeps the "
-                                 "grass in meadows further out instead of growing it in just in front of you; lower "
-                                 "draws less of it. Takes effect at the next start.",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Which DLSS model runs. Automatic follows NVIDIA's advice per mode: K for DLAA, Quality "
                                  "and Balanced, M for Performance, L for Ultra Performance. J: slightly less ghosting "
@@ -998,10 +994,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Отодвигает границы, за которыми тени становятся мягче (в игре 20, 40, 80 и 160 м). "
                                   "Карта теней растягивается на большую площадь, поэтому вместе с этим поднимайте "
                                   "разрешение теней. Действует после перезапуска.",
-    [UI_MENU_GRASS_RANGE] = "Дальность травы",
-    [UI_MENU_GRASS_RANGE_DESC] = "Как далеко вокруг камеры растёт трава (в игре 62,5 м). Выше: трава на лугах видна "
-                                 "дальше и не вырастает прямо перед вами; ниже: травы меньше. Действует после "
-                                 "перезапуска.",
     [UI_MENU_DLSS_PRESET] = "Модель DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Какая модель DLSS работает. «Автоматически» следует совету NVIDIA для каждого режима: K "
                                  "для DLAA, «Качества» и «Баланса», M для «Производительности», L для «Макс. "
@@ -2159,10 +2151,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Afasta os degraus em que as sombras ficam mais suaves (20, 40, 80 e 160 m no "
                                   "jogo). Espalha o mapa de sombras por mais terreno: aumente a Resolução das sombras "
                                   "junto. Vale no próximo início.",
-    [UI_MENU_GRASS_RANGE] = "Alcance da grama",
-    [UI_MENU_GRASS_RANGE_DESC] = "Até onde a grama cresce ao redor da câmera (62,5 m no jogo). Mais alto mantém a "
-                                 "grama dos campos mais longe em vez de ela surgir logo à sua frente; mais baixo "
-                                 "desenha menos grama. Vale no próximo início.",
     [UI_MENU_AA] = "Antisserrilhado",
     [UI_MENU_AA_DESC] = "Suaviza as bordas serrilhadas. Do jogo: o FXAA do jogo (a menos que um mod o desligue). SMAA: "
                         "bordas mais nítidas e limpas que o FXAA, aplicado antes da interface para o texto continuar nítido.",
@@ -3028,8 +3016,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_SCALE_DESC] = "将太阳阴影贴图的每条边绘制为游戏 960x960 的若干倍：阴影边缘和树叶阴影更清晰。下次启动时生效。",
     [UI_MENU_SHADOW_RANGE] = "阴影级联范围",
     [UI_MENU_SHADOW_RANGE_DESC] = "把阴影变柔和的分界（游戏中为 20、40、80 和 160 米）推得更远。阴影贴图会覆盖更大的地面，请同时提高阴影分辨率。下次启动时生效。",
-    [UI_MENU_GRASS_RANGE] = "草地范围",
-    [UI_MENU_GRASS_RANGE_DESC] = "镜头周围长草的距离（游戏中为 62.5 米）。调高后草地延伸得更远，不会在你面前才长出来；调低则少画一些草。下次启动时生效。",
     [UI_MENU_AA] = "抗锯齿",
     [UI_MENU_AA_DESC] = "平滑锯齿状边缘。游戏：游戏自带的 FXAA（除非模组将其关闭）。SMAA：边缘比 FXAA 更锐利干净，"
                         "在界面之前处理，文字保持清晰。",
@@ -3341,10 +3327,6 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Verschiebt die Stufen, ab denen Schatten weicher werden (im Spiel 20, 40, 80 und "
                                   "160 m), weiter weg. Verteilt die Schattenkarte auf mehr Boden: Schattenauflösung "
                                   "mit erhöhen. Wirkt beim nächsten Start.",
-    [UI_MENU_GRASS_RANGE] = "Grasreichweite",
-    [UI_MENU_GRASS_RANGE_DESC] = "Wie weit um die Kamera herum Gras wächst (im Spiel 62,5 m). Höher hält das Gras auf "
-                                 "Wiesen weiter draußen, statt es erst direkt vor dir wachsen zu lassen; niedriger "
-                                 "zeichnet weniger davon. Wirkt beim nächsten Start.",
     [UI_MENU_DLSS_PRESET] = "DLSS-Modell",
     [UI_MENU_DLSS_PRESET_DESC] = "Welches DLSS-Modell läuft. Automatisch folgt der Empfehlung von NVIDIA je Modus: K "
                                  "für DLAA, Qualität und Ausgewogen, M für Leistung, L für Ultra-Leistung. J: etwas "
@@ -4256,10 +4238,6 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Éloigne les paliers où les ombres deviennent plus douces (20, 40, 80 et 160 m dans "
                                   "le jeu). Étale la carte d'ombres sur plus de terrain : augmentez aussi la "
                                   "résolution des ombres. Prend effet au prochain démarrage.",
-    [UI_MENU_GRASS_RANGE] = "Portée de l'herbe",
-    [UI_MENU_GRASS_RANGE_DESC] = "Jusqu'où l'herbe pousse autour de la caméra (dans le jeu : 62,5 m). Plus haut garde "
-                                 "l'herbe des prairies plus loin au lieu de la faire pousser juste devant vous ; plus "
-                                 "bas en dessine moins. Prend effet au prochain démarrage.",
     [UI_MENU_DLSS_PRESET] = "Modèle DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Le modèle DLSS utilisé. Automatique suit les conseils de NVIDIA pour chaque mode : "
                                  "K pour DLAA, Qualité et Équilibré, M pour Performance, L pour Ultra Performance. J "
@@ -5188,10 +5166,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Aleja los escalones donde las sombras se vuelven más suaves (20, 40, 80 y 160 m en "
                                   "el juego). Reparte el mapa de sombras sobre más terreno: sube también la "
                                   "resolución de sombras. Se aplica en el próximo inicio.",
-    [UI_MENU_GRASS_RANGE] = "Alcance de hierba",
-    [UI_MENU_GRASS_RANGE_DESC] = "Hasta qué distancia alrededor de la cámara crece la hierba (en el juego: 62,5 m). "
-                                 "Más mantiene visible la hierba de los prados más lejos en lugar de hacerla crecer "
-                                 "justo delante de ti; menos dibuja menos hierba. Se aplica en el próximo inicio.",
     [UI_MENU_DLSS_PRESET] = "Modelo DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Qué modelo de DLSS se usa. Automático sigue el consejo de NVIDIA para cada modo: K "
                                  "para DLAA, Calidad y Equilibrado, M para Rendimiento, L para Ultrarrendimiento. J: "
@@ -6105,10 +6079,6 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Allontana i gradini in cui le ombre diventano più morbide (20, 40, 80 e 160 m nel "
                                   "gioco). Distribuisce la mappa delle ombre su più terreno: aumenta anche la "
                                   "risoluzione delle ombre. Ha effetto al prossimo avvio.",
-    [UI_MENU_GRASS_RANGE] = "Distanza dell'erba",
-    [UI_MENU_GRASS_RANGE_DESC] = "Fin dove cresce l'erba intorno alla telecamera (nel gioco: 62,5 m). Più alta "
-                                 "mantiene visibile l'erba dei prati più lontano invece di farla spuntare appena "
-                                 "davanti a te; più bassa ne disegna meno. Ha effetto al prossimo avvio.",
     [UI_MENU_DLSS_PRESET] = "Modello DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Quale modello DLSS viene usato. Automatico segue il consiglio di NVIDIA per ogni "
                                  "modalità: K per DLAA, Qualità e Bilanciata, M per Prestazioni, L per Ultra "
@@ -7026,10 +6996,6 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Verlegt de stappen waar schaduwen zachter worden (in het spel 20, 40, 80 en 160 m) "
                                   "verder weg. Spreidt de schaduwkaart over meer grond: verhoog de schaduwresolutie "
                                   "mee. Werkt bij de volgende start.",
-    [UI_MENU_GRASS_RANGE] = "Grasbereik",
-    [UI_MENU_GRASS_RANGE_DESC] = "Hoe ver rond de camera gras groeit (in het spel: 62,5 m). Hoger houdt het gras in "
-                                 "weiden verder weg zichtbaar in plaats van het pas vlak voor je te laten opgroeien; "
-                                 "lager tekent er minder van. Werkt bij de volgende start.",
     [UI_MENU_DLSS_PRESET] = "DLSS-model",
     [UI_MENU_DLSS_PRESET_DESC] = "Welk DLSS-model draait. Automatisch volgt het advies van NVIDIA per modus: K voor "
                                  "DLAA, Kwaliteit en Gebalanceerd, M voor Prestaties, L voor Ultraprestaties. J: iets "
@@ -7898,9 +7864,6 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE] = "影のカスケード範囲",
     [UI_MENU_SHADOW_RANGE_DESC] = "影が柔らかくなる段階 (ゲームでは 20、40、80、160 m) をより遠くに移します。シャドウマップがより広い範囲に広がるの"
                                   "で、影の解像度も一緒に上げてください。次回の起動時に反映されます。",
-    [UI_MENU_GRASS_RANGE] = "草の描画範囲",
-    [UI_MENU_GRASS_RANGE_DESC] = "カメラの周りのどこまで草が生えるかです (ゲームでは 62.5 m)。高くすると草原の草がより遠くまで残り、目の前で生えてく"
-                                 "ることがなくなります。低くすると描かれる草が減ります。次回の起動時に反映されます。",
     [UI_MENU_DLSS_PRESET] = "DLSS モデル",
     [UI_MENU_DLSS_PRESET_DESC] = "どの DLSS モデルを使うかです。「自動」はモードごとの NVIDIA の推奨に従います: DLAA、クオリティ、バランスでは K、パフォーマンスでは "
                                  "M、ウルトラパフォーマンスでは L。J: 動くキャラクターの後ろの残像がやや少なく、ちらつきがやや多くなります。K: "
@@ -8661,9 +8624,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE] = "그림자 단계 범위",
     [UI_MENU_SHADOW_RANGE_DESC] = "그림자가 부드러워지는 단계(게임에서는 20, 40, 80, 160 m)를 더 멀리 옮깁니다. 그림자 맵이 더 넓은 범위에 퍼지므로 그림자 해상도도 "
                                   "함께 올리세요. 다음 실행 시 적용됩니다.",
-    [UI_MENU_GRASS_RANGE] = "풀 표시 거리",
-    [UI_MENU_GRASS_RANGE_DESC] = "카메라 주변 어디까지 풀이 자라는지입니다(게임: 62.5 m). 높이면 초원의 풀이 바로 앞에서 자라나지 않고 더 멀리까지 보이며, 낮추면 풀을 덜 "
-                                 "그립니다. 다음 실행 시 적용됩니다.",
     [UI_MENU_DLSS_PRESET] = "DLSS 모델",
     [UI_MENU_DLSS_PRESET_DESC] = "어느 DLSS 모델을 실행할지입니다. '자동'은 모드별 NVIDIA 권장을 따릅니다: DLAA, 품질, 균형은 K, 성능은 M, 울트라 성능은 L. "
                                  "J: 움직이는 캐릭터 뒤의 잔상이 약간 적고 깜박임이 조금 많습니다. K: 모든 모드에서 가장 선명한 모델입니다. 즉시 적용됩니다.",
@@ -9409,10 +9369,6 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "Dời các bậc mà bóng chuyển sang mềm hơn (20, 40, 80 và 160 m của game) ra xa hơn. Bản đồ "
                                   "bóng trải trên vùng đất rộng hơn: hãy tăng Độ phân giải bóng cùng lúc. Có hiệu lực từ "
                                   "lần khởi động kế tiếp.",
-    [UI_MENU_GRASS_RANGE] = "Tầm cỏ",
-    [UI_MENU_GRASS_RANGE_DESC] = "Cỏ mọc xa đến đâu quanh camera (của game: 62,5 m). Cao hơn thì cỏ ở đồng cỏ xa vẫn còn thay "
-                                 "vì chỉ mọc ngay trước mặt bạn; thấp hơn thì vẽ ít cỏ hơn. Có hiệu lực từ lần khởi động kế "
-                                 "tiếp.",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Model DLSS nào được chạy. Tự động theo khuyến nghị của NVIDIA cho từng chế độ: K cho DLAA, "
                                  "Chất lượng và Cân bằng, M cho Hiệu năng, L cho Siêu hiệu năng. J: bớt bóng mờ phía sau "

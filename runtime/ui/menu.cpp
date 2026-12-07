@@ -775,13 +775,6 @@ static void row_shadow_blur(void) {   // vk_shadowblur.c
     opt_choice_list("TOTK_SHADOW_BLUR", UI_MENU_SHADOW_BLUR, vals, names, 2, UI_MENU_SHADOW_BLUR_DESC);
 }
 
-static void row_grass_range(void) {
-    static const char *const vals[] = {"50", "100", "150", "200", "300", "400"};
-    static const char *const names[] = {"31 m (0.5x)", "62 m (1x)",  "94 m (1.5x)",
-                                        "125 m (2x)",  "188 m (3x)", "250 m (4x)"};
-    opt_choice_list("TOTK_GRASS_RANGE", UI_MENU_GRASS_RANGE, vals, names, 6, UI_MENU_GRASS_RANGE_DESC);
-}
-
 static void row_gpu(void) {
     const char *vals[MAX_GPUS + 1], *names[MAX_GPUS + 1];
     char idx[MAX_GPUS][4];
@@ -919,7 +912,6 @@ static void tab_screen(float scale) {
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     row_shadow_scale();
     row_shadow_range();
-    row_grass_range();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     opt_slider("TOTK_PCSS", UI_MENU_PCSS, 0, 200, UI_MENU_PCSS_DESC, 10, "%.0f %%");
     opt_slider("TOTK_CONTACT_SHADOWS", UI_MENU_CONTACT_SHADOWS, 0, 100, UI_MENU_CONTACT_SHADOWS_DESC, 10, "%.0f %%");

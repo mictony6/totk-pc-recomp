@@ -221,7 +221,6 @@ static const char *const known[] = {
     "GPU_NAME",
     "GRASS_DIST",
     "GRASS_DIST_PATCH",
-    "GRASS_RANGE",
     "HDR",
     "HDR_GAME_NITS",
     "HDR_HUE",
@@ -535,7 +534,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"CONSOLE", "diagnostics"},
     {"SHADOW_SCALE", "display"},
     {"SHADOW_RANGE", "display"},
-    {"GRASS_RANGE", "display"},
     {"CONTACT_SHADOWS", "display"},
     {"PCSS", "display"},
     {"MODS_DIR", "mods"},
@@ -781,7 +779,6 @@ static const CfgMeta metas[] = {
     {"SHADOW_RES", "game", "game|256|512|768|1024|1536|2048", RESTART},
     {"SHADOW_SCALE", "1", "1..4", RESTART},
     {"SHADOW_RANGE", "100", "50..400", RESTART},
-    {"GRASS_RANGE", "100", "50..400", RESTART},
     {"CONTACT_SHADOWS", "0", "0..100", RESTART},
     {"PCSS", "0", "0..200", LIVE},
     {"WATER_REFLECTIONS", "off", "off|natural|clear", LIVE},   // vk_ssr.c

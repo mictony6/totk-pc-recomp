@@ -10,7 +10,6 @@ set bounce   TOTK_HIGHFPS_FIX    1
 set output   TOTK_PATCH_OUTPUT   0
 set scene    TOTK_PATCH_SCENE    0
 set shadow   TOTK_PATCH_SHADOW   0
-set grass    TOTK_PATCH_GRASS    0
 set cascade  TOTK_PATCH_CASCADE  0
 
 # 60 fps: the adaptive present-interval controller (main+0x8f26c8, 1.0.0 0x8f6bec) gets the minimum interval 1.
@@ -1156,16 +1155,6 @@ site shadow main cec22c 11001d6b @page:x11 b9405d6b 11001d6b   # add w11, w11, #
 # dead at both sites.
 site cascade main cec314 bd000446 @page:x3 bd404070 1e269011 1e311a10 1e3008d0 bd000450   # str s6, [x2, #4] -> adrp x3, page; ldr s16, [x3, #64]; fmov s17, #20.0; fdiv s16, s16, s17; fmul s16, s6, s16; str s16, [x2, #4]
 site cascade main cec36c bc29d945 @page:x3 bd404070 1e269011 1e311a10 1e3008b0 bc29d950   # str s5, [x10, w9, sxtw #2] -> the same with fmul s16, s5, s16; str s16, [x10, w9, sxtw #2]
-
-# Grass range (runtime/resolution.c res_grass_range; patches-v143.txt describes the set and the page). The near grass
-# map's constructor loads its extent, step and texture sizes at main+0xfe58b4..0xfe5950, and main+0x1a30a28 sets the
-# extent to 62.5 or 31.25 m, as on 1.4.3.
-site grass  main fe58b4 52a84f48 @page:x8 b9408108   # mov w8, #62.5      -> ldr w8, [page+128]
-site grass  main fe58c0 52a80f48 @page:x8 b9408508   # mov w8, #3.90625   -> ldr w8, [page+132]
-site grass  main fe58ec 52802002 @page:x2 b9408842   # mov w2, #0x100     -> ldr w2, [page+136]
-site grass  main fe5950 52801002 @page:x2 b9408c42   # mov w2, #0x80      -> ldr w2, [page+140]
-site grass  main 1a30a8c 52a84f48 @page:x8 b9408108  # mov w8, #62.5      -> ldr w8, [page+128]
-site grass  main 1a30a98 52a83f48 @page:x8 b9409108  # mov w8, #31.25     -> ldr w8, [page+144]
 
 
 # Optional reference with an invalid value (#1005). The same guard as set optref in patches-v143.txt (main+0x1bd01c0),
