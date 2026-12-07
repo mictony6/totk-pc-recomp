@@ -276,12 +276,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                 "the CPU. Applies after a restart.",
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
     [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.",
-    [UI_MENU_REFLEX] = "Low Latency",
-    [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.",
-    [UI_MENU_REFLEX_AUTO] = "Auto",
-    [UI_MENU_REFLEX_OFF] = "Off",
-    [UI_MENU_REFLEX_ON] = "On",
-    [UI_MENU_REFLEX_BOOST] = "On + Boost",
     [UI_MENU_SCENE_UPSCALER] = "3D scene upscaler",
     [UI_MENU_SCENE_UPSCALER_DESC] = "A temporal upscaler for the 3D scene: smoother edges and less shimmer, and in a mode below Native it draws "
                                     "the scene smaller and scales it up, which saves GPU time. NVIDIA DLSS needs an NVIDIA "
@@ -1038,12 +1032,6 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                 "ограничивает процессор. Действует после перезапуска.",
     [UI_MENU_FXAA] = "Сглаживание игры (FXAA)",
     [UI_MENU_FXAA_DESC] = "Собственное сглаживание FXAA. Слегка размывает мелкие детали; с DLAA оно не нужно.",
-    [UI_MENU_REFLEX] = "Низкая задержка",
-    [UI_MENU_REFLEX_DESC] = "Снижает задержку системы. «Вкл» включает NVIDIA Reflex (VK_NV_low_latency2); «Вкл + Ускорение» также удерживает высокие частоты GPU NVIDIA при упоре в процессор. «Авто» включает Reflex на NVIDIA и AMD Anti-Lag 2 (VK_AMD_anti_lag) на AMD. Применяется после перезапуска.",
-    [UI_MENU_REFLEX_AUTO] = "Авто",
-    [UI_MENU_REFLEX_OFF] = "Выкл",
-    [UI_MENU_REFLEX_ON] = "Вкл",
-    [UI_MENU_REFLEX_BOOST] = "Вкл + Ускорение",
     [UI_MENU_SCENE_UPSCALER] = "Апскейлер 3D-сцены",
     [UI_MENU_SCENE_UPSCALER_DESC] = "Временной апскейлер для 3D-сцены: ровнее края и меньше мерцания, а в режимах ниже «Родного» он "
                                     "рисует сцену меньше и увеличивает её, что экономит время видеокарты. NVIDIA DLSS "
@@ -2280,12 +2268,6 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antisserrilhado do jogo (FXAA)",
     [UI_MENU_FXAA_DESC] = "A suavização de bordas FXAA do próprio jogo. Borra um pouco os detalhes finos; com o DLAA "
                           "ligado não é necessária.",
-    [UI_MENU_REFLEX] = "Baixa latência",
-    [UI_MENU_REFLEX_DESC] = "Reduz a latência do sistema. Ligado usa o NVIDIA Reflex (VK_NV_low_latency2); Ligado + Boost também mantém os clocks da GPU NVIDIA altos quando limitado pela CPU. Automático usa o Reflex na NVIDIA e o AMD Anti-Lag 2 (VK_AMD_anti_lag) na AMD. Aplica após reiniciar.",
-    [UI_MENU_REFLEX_AUTO] = "Automático",
-    [UI_MENU_REFLEX_OFF] = "Desligado",
-    [UI_MENU_REFLEX_ON] = "Ligado",
-    [UI_MENU_REFLEX_BOOST] = "Ligado + Boost",
     [UI_MENU_SCENE_UPSCALER] = "Upscaler da cena 3D",
     [UI_MENU_SCENE_UPSCALER_DESC] = "Um upscaler temporal para a cena 3D: bordas mais suaves e menos cintilação, e nos modos abaixo do "
                                     "Nativo ele desenha a cena menor e a amplia, o que poupa tempo da GPU. O NVIDIA DLSS "
@@ -3140,12 +3122,6 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                                 "时间：如果帧率受 CPU 限制，请关闭。重启后生效。",
     [UI_MENU_FXAA] = "游戏抗锯齿（FXAA）",
     [UI_MENU_FXAA_DESC] = "游戏自身的 FXAA 边缘平滑。会让细节略微模糊；开启 DLAA 时不需要。",
-    [UI_MENU_REFLEX] = "低延迟",
-    [UI_MENU_REFLEX_DESC] = "降低系统延迟。开使用 NVIDIA Reflex (VK_NV_low_latency2);开 + 增强 (On + Boost) 还会在 CPU 瓶颈时保持 NVIDIA 显卡高频率。自动在 NVIDIA 显卡上使用 Reflex,在 AMD 显卡上使用 AMD Anti-Lag 2 (VK_AMD_anti_lag)。重启后生效。",
-    [UI_MENU_REFLEX_AUTO] = "自动",
-    [UI_MENU_REFLEX_OFF] = "关",
-    [UI_MENU_REFLEX_ON] = "开",
-    [UI_MENU_REFLEX_BOOST] = "开 + 增强",
     [UI_MENU_SCENE_UPSCALER] = "3D 场景超分",
     [UI_MENU_SCENE_UPSCALER_DESC] = "用于 3D 场景的时间性超分：边缘更平滑，闪烁更少；低于“原生”的模式会以更小的尺寸绘制场景再放大，以节省 GPU "
                                     "时间。NVIDIA DLSS 需要 NVIDIA RTX 显卡，并将 " DLSS_FILE " 放在 " EXE_FILE " 旁；AMD "
@@ -3414,12 +3390,6 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Kantenglättung des Spiels (FXAA)",
     [UI_MENU_FXAA_DESC] = "Die FXAA-Kantenglättung des Spiels. Sie verwischt feine Details etwas; mit DLAA wird sie "
                           "nicht gebraucht.",
-    [UI_MENU_REFLEX] = "Niedrige Latenz",
-    [UI_MENU_REFLEX_DESC] = "Senkt die Systemlatenz. Ein nutzt NVIDIA Reflex (VK_NV_low_latency2); Ein + Boost hält zusätzlich die NVIDIA-GPU-Takte in CPU-begrenzten Szenen hoch. Automatisch nutzt Reflex auf NVIDIA und AMD Anti-Lag 2 (VK_AMD_anti_lag) auf AMD. Gilt nach einem Neustart.",
-    [UI_MENU_REFLEX_AUTO] = "Automatisch",
-    [UI_MENU_REFLEX_OFF] = "Aus",
-    [UI_MENU_REFLEX_ON] = "Ein",
-    [UI_MENU_REFLEX_BOOST] = "Ein + Boost",
     [UI_MENU_SCENE_UPSCALER] = "3D-Szenen-Upscaler",
     [UI_MENU_SCENE_UPSCALER_DESC] = "Ein temporaler Upscaler für die 3D-Szene: glattere Kanten und weniger Flimmern, "
                                     "und in einem Modus unter Nativ zeichnet er die Szene kleiner und skaliert sie "
@@ -4342,12 +4312,6 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Anticrénelage du jeu (FXAA)",
     [UI_MENU_FXAA_DESC] = "Le lissage des bords FXAA du jeu. Il floute un peu les détails fins ; avec DLAA, il n'est "
                           "pas nécessaire.",
-    [UI_MENU_REFLEX] = "Faible latence",
-    [UI_MENU_REFLEX_DESC] = "Réduit la latence du système. Activé utilise NVIDIA Reflex (VK_NV_low_latency2) ; Activé + Boost maintient aussi les fréquences du GPU NVIDIA élevées dans les scènes limitées par le CPU. Automatique utilise Reflex sur NVIDIA et AMD Anti-Lag 2 (VK_AMD_anti_lag) sur AMD. S'applique après un redémarrage.",
-    [UI_MENU_REFLEX_AUTO] = "Automatique",
-    [UI_MENU_REFLEX_OFF] = "Désactivé",
-    [UI_MENU_REFLEX_ON] = "Activé",
-    [UI_MENU_REFLEX_BOOST] = "Activé + Boost",
     [UI_MENU_SCENE_UPSCALER] = "Upscaler de la scène 3D",
     [UI_MENU_SCENE_UPSCALER_DESC] = "Un upscaler temporel pour la scène 3D : des bords plus lisses et moins de "
                                     "scintillement, et dans un mode en dessous de Natif, il dessine la scène plus "
@@ -5284,12 +5248,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antialiasing del juego (FXAA)",
     [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos; con "
                           "DLAA no hace falta.",
-    [UI_MENU_REFLEX] = "Baja latencia",
-    [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.",
-    [UI_MENU_REFLEX_AUTO] = "Automático",
-    [UI_MENU_REFLEX_OFF] = "No",
-    [UI_MENU_REFLEX_ON] = "Sí",
-    [UI_MENU_REFLEX_BOOST] = "Sí + Boost",
     [UI_MENU_SCENE_UPSCALER] = "Escalador de escena 3D",
     [UI_MENU_SCENE_UPSCALER_DESC] = "Un escalador temporal para la escena 3D: bordes más suaves y menos centelleo, y "
                                     "en un modo por debajo de Nativo dibuja la escena más pequeña y la amplía, lo que "
@@ -6213,12 +6171,6 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antialiasing del gioco (FXAA)",
     [UI_MENU_FXAA_DESC] = "Lo smussamento dei bordi FXAA del gioco. Sfoca un po' i dettagli fini; con DLAA attivo non "
                           "serve.",
-    [UI_MENU_REFLEX] = "Bassa latenza",
-    [UI_MENU_REFLEX_DESC] = "Riduce la latenza del sistema. Sì usa NVIDIA Reflex (VK_NV_low_latency2); Sì + Boost mantiene inoltre alte le frequenze della GPU NVIDIA nelle scene limitate dalla CPU. Automatico usa Reflex su NVIDIA e AMD Anti-Lag 2 (VK_AMD_anti_lag) su AMD. Si applica dopo un riavvio.",
-    [UI_MENU_REFLEX_AUTO] = "Automatico",
-    [UI_MENU_REFLEX_OFF] = "No",
-    [UI_MENU_REFLEX_ON] = "Sì",
-    [UI_MENU_REFLEX_BOOST] = "Sì + Boost",
     [UI_MENU_SCENE_UPSCALER] = "Upscaler della scena 3D",
     [UI_MENU_SCENE_UPSCALER_DESC] = "Un upscaler temporale per la scena 3D: bordi più lisci e meno sfarfallio, e in "
                                     "una modalità sotto Nativa disegna la scena più piccola e la ingrandisce, "
@@ -7146,12 +7098,6 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Anti-aliasing van het spel (FXAA)",
     [UI_MENU_FXAA_DESC] = "De eigen FXAA-randverzachting van het spel. Ze maakt fijne details iets vager; met DLAA is "
                           "ze niet nodig.",
-    [UI_MENU_REFLEX] = "Lage latentie",
-    [UI_MENU_REFLEX_DESC] = "Verlaagt de systeemlatentie. Aan gebruikt NVIDIA Reflex (VK_NV_low_latency2); Aan + Boost houdt bovendien de klokfrequenties van de NVIDIA-GPU hoog in scènes die door de CPU beperkt zijn. Automatisch gebruikt Reflex op NVIDIA en AMD Anti-Lag 2 (VK_AMD_anti_lag) op AMD. Geldt na een herstart.",
-    [UI_MENU_REFLEX_AUTO] = "Automatisch",
-    [UI_MENU_REFLEX_OFF] = "Uit",
-    [UI_MENU_REFLEX_ON] = "Aan",
-    [UI_MENU_REFLEX_BOOST] = "Aan + Boost",
     [UI_MENU_SCENE_UPSCALER] = "Upscaler 3D-scène",
     [UI_MENU_SCENE_UPSCALER_DESC] = "Een temporele upscaler voor de 3D-scène: gladdere randen en minder flikkering, "
                                     "en in een modus onder Native tekent hij de scène kleiner en schaalt hem op, wat "
@@ -8024,12 +7970,6 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_ULTRA] = "ウルトラパフォーマンス",
     [UI_MENU_FXAA] = "ゲームのアンチエイリアス (FXAA)",
     [UI_MENU_FXAA_DESC] = "ゲーム標準の FXAA による輪郭の平滑化です。細部が少しぼやけます。DLAA がオンなら不要です。",
-    [UI_MENU_REFLEX] = "低遅延",
-    [UI_MENU_REFLEX_DESC] = "システムの遅延を減らします。オンは NVIDIA Reflex (VK_NV_low_latency2) を使い、オン + ブースト は CPU がボトルネックの場面で NVIDIA GPU のクロックも高く保ちます。自動は NVIDIA では Reflex、AMD では AMD Anti-Lag 2 (VK_AMD_anti_lag) を使います。再起動後に反映されます。",
-    [UI_MENU_REFLEX_AUTO] = "自動",
-    [UI_MENU_REFLEX_OFF] = "オフ",
-    [UI_MENU_REFLEX_ON] = "オン",
-    [UI_MENU_REFLEX_BOOST] = "オン + ブースト",
     [UI_MENU_SCENE_UPSCALER] = "3D シーンのアップスケーラー",
     [UI_MENU_SCENE_UPSCALER_DESC] = "3D シーン用のテンポラルアップスケーラーです: 輪郭が滑らかになり、ちらつきが減ります。ネイティブより下のモードではシーンを小さく描いて拡大し、GPU "
                                     "時間を節約します。NVIDIA DLSS には NVIDIA RTX GPU と、" DLSS_FILE " (" EXE_FILE " "
@@ -8798,12 +8738,6 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_ULTRA] = "울트라 성능",
     [UI_MENU_FXAA] = "게임 안티에일리어싱 (FXAA)",
     [UI_MENU_FXAA_DESC] = "게임 기본 FXAA 윤곽 부드럽게 하기입니다. 세부가 약간 흐려집니다. DLAA가 켜져 있으면 필요 없습니다.",
-    [UI_MENU_REFLEX] = "낮은 지연",
-    [UI_MENU_REFLEX_DESC] = "시스템 지연을 줄입니다. 켜기는 NVIDIA Reflex(VK_NV_low_latency2)를 사용하고, 켜기 + 부스트는 CPU 병목 장면에서 NVIDIA GPU 클럭도 높게 유지합니다. 자동은 NVIDIA에서는 Reflex, AMD에서는 AMD Anti-Lag 2(VK_AMD_anti_lag)를 사용합니다. 다시 시작한 뒤 적용됩니다.",
-    [UI_MENU_REFLEX_AUTO] = "자동",
-    [UI_MENU_REFLEX_OFF] = "끄기",
-    [UI_MENU_REFLEX_ON] = "켜기",
-    [UI_MENU_REFLEX_BOOST] = "켜기 + 부스트",
     [UI_MENU_SCENE_UPSCALER] = "3D 장면 업스케일러",
     [UI_MENU_SCENE_UPSCALER_DESC] = "3D 장면용 시간적 업스케일러입니다. 윤곽이 더 매끄럽고 깜박임이 줄며, '네이티브'보다 낮은 모드에서는 장면을 더 작게 그린 뒤 확대해 GPU "
                                     "시간을 절약합니다. NVIDIA DLSS를 쓰려면 NVIDIA RTX GPU가 필요하고 " DLSS_FILE " 파일이 " EXE_FILE " "
@@ -9557,12 +9491,6 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Hiệu năng", [UI_MENU_DLSS_ULTRA] = "Siêu hiệu năng",
     [UI_MENU_FXAA] = "Khử răng cưa của game (FXAA)",
     [UI_MENU_FXAA_DESC] = "FXAA làm mịn cạnh của chính game. Nó làm nhòe chi tiết nhỏ một chút; khi bật DLAA thì không cần.",
-    [UI_MENU_REFLEX] = "Độ trễ thấp",
-    [UI_MENU_REFLEX_DESC] = "Giảm độ trễ hệ thống. Bật dùng NVIDIA Reflex (VK_NV_low_latency2); Bật + Boost còn giữ xung nhịp GPU NVIDIA ở mức cao trong các cảnh bị giới hạn bởi CPU. Tự động dùng Reflex trên NVIDIA và AMD Anti-Lag 2 (VK_AMD_anti_lag) trên AMD. Áp dụng sau khi khởi động lại.",
-    [UI_MENU_REFLEX_AUTO] = "Tự động",
-    [UI_MENU_REFLEX_OFF] = "Tắt",
-    [UI_MENU_REFLEX_ON] = "Bật",
-    [UI_MENU_REFLEX_BOOST] = "Bật + Boost",
     [UI_MENU_SCENE_UPSCALER] = "Bộ phóng to cảnh 3D",
     [UI_MENU_SCENE_UPSCALER_DESC] = "Bộ phóng to theo thời gian cho cảnh 3D: cạnh mịn hơn và ít nhấp nháy hơn, và ở chế độ "
                                     "thấp hơn Gốc nó vẽ cảnh nhỏ hơn rồi phóng lên, giúp tiết kiệm thời gian GPU. NVIDIA "

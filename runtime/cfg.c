@@ -356,7 +356,6 @@ static const char *const known[] = {
     "REC_END",
     "REC_SPIN_US",
     "REEXEC",
-    "REFLEX",
     "RENDER_SCALE",
     "REPLAY_ASYNC",
     "REPLAY_CHECK",
@@ -530,7 +529,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"DLSS_CHAR_MASK", "display"},
     {"DLSS_FIXED_EXPOSURE", "display"},
     {"DLAA_EFFECTS_AFTER", "display"},
-    {"REFLEX", "display"},
     {"FXAA", "display"},
     {"DEVICE_PROFILE", "display"},
     {"ASSUME_FOCUS", "display"},
@@ -741,7 +739,6 @@ static const CfgMeta metas[] = {
     {"DLSS_FIXED_EXPOSURE", "0", "0|1", LIVE},
     {"DLAA_EFFECTS_AFTER", "0", "0|1", LIVE},
     {"DLSS_CHAR_MASK", "65", "0|35|65|100", LIVE},
-    {"REFLEX", "off", "off|auto|on|boost", RESTART},
     {"FXAA", "1", "0|1", LIVE},
     {"LOD_STEADY", "0", "0|1", RESTART},   // sets steady
     {"ASPECT", "fit", "fit|stretch", LIVE},
