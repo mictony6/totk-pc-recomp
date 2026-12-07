@@ -723,8 +723,8 @@ static const CfgMeta metas[] = {
     {"DYNAMIC_RES", "1", "0|1", LIVE},   // resolution.c res_dynres_live
     {"UPSCALER", "fsr", "fsr|bilinear", LIVE},
     {"SHARPNESS", "80", "0..100", LIVE},
-    {"SCENE_UPSCALER", "off", "off|dlss|fsr3|fsr4", RESTART},
-    {"DLAA", "0", "0|1", RESTART},
+    {"SCENE_UPSCALER", "off", "off|dlss|fsr3|fsr4", LIVE},
+    {"DLAA", "0", "0|1", LIVE},
     {"DLSS", "dlaa", "dlaa|quality|balanced|performance|ultra_performance", LIVE},
     {"FSR_SHARPNESS", "80", "0..100", LIVE},   // vk_dlaa.c fsr_evaluate
     {"DLSS_PRESET", "default", "default|k|j|e|dll", LIVE},

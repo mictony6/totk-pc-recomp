@@ -73,7 +73,7 @@ double cfg_double(const char *name);
 int cfg_bool(const char *name);
 // The 3D scene upscaler the settings name now: "off", "dlss", "fsr3" or "fsr4" (scene_upscaler; without it dlaa = 1 is
 // "dlss").
-// The engine in use is the one named at start (vk_dlaa.c vk_upscaler_engine).
+// The engine in use is fixed at start (vk_dlaa.c vk_upscaler_engine); DLSS switches on and off in play.
 const char *cfg_scene_upscaler(void);
 // vk_dlaa.c, the 3D scene upscaler (scene_upscaler): the engine picked at start (UPSCALER_*),
 // 1 while the settings still name it (the menu switches it off at once), the engine that is running (it
@@ -85,3 +85,4 @@ int vk_upscaler_engine(void);
 int vk_upscaler_on(void);
 int vk_upscaler_running(void);
 int vk_upscaler_missing(int engine);
+int vk_upscaler_live(const char *value);   // the scene_upscaler value takes effect in this run (off or its engine)

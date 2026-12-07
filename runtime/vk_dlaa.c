@@ -109,10 +109,12 @@ static int p_getp(const NgxParam *p, const char *n, void **v) { return NGX_OK(((
 #define DLSS_MODEL "libnvidia-ngx-dlss.so.<version>"
 #endif
 
-// The scene upscaler picked at start (scene_upscaler; without it dlaa = 1 is DLSS): a restart applies another. AMD FSR
-// 3.1 (vk_fsr3.cpp) and FSR 4 (vk_ffx.c) take the same inputs at the same point of the frame as DLSS; FSR 3.1 runs on
-// any GPU, FSR 4 on Windows where AMD's libraries offer it for the GPU (vk_ffx_init). AMD ships those libraries for
-// Windows only, so elsewhere fsr4 is off.
+// The scene upscaler engine of this run. FSR 3.1 (vk_fsr3.cpp) and FSR 4 (vk_ffx.c) take the same inputs at the same
+// point of the frame as DLSS; FSR 3.1 runs on any GPU, FSR 4 on Windows where AMD's libraries offer it for the GPU
+// (vk_ffx_init). AMD ships those libraries for Windows only, so elsewhere fsr4 is off. A start with the upscaler off
+// and the DLSS library next to the executable (res_dlss_dll) runs with DLSS on standby: NGX comes up at device
+// creation (vk_dlaa_wanted), so the menu can switch DLSS on and off in play, as dlaa could before the FSR engines came.
+// Switching to or from an FSR engine applies after a restart (vk_upscaler_live).
 int vk_upscaler_engine(void) {
     static int e = -1;
     if (e < 0) {
@@ -125,6 +127,7 @@ int vk_upscaler_engine(void) {
             e = UPSCALER_OFF;
         }
 #endif
+        if (e == UPSCALER_OFF && res_dlss_dll()) e = UPSCALER_DLSS;
     }
     return e;
 }
@@ -137,16 +140,21 @@ static const char *engine_name(int e) {
     return e == UPSCALER_DLSS ? "DLSS" : e == UPSCALER_FSR3 ? "FSR 3.1" : e == UPSCALER_FSR4 ? "FSR 4" : "none";
 }
 
-// The engine picked at start while the settings still name it (the menu turns it off at once, as dlaa did).
+// The run's engine while the settings name it: the menu switches it on and off at once.
 int vk_upscaler_on(void) {
     int e = vk_upscaler_engine();
     return e && !strcmp(cfg_scene_upscaler(), engine_value(e));
 }
 
-// NGX is brought up only when DLSS is the scene upscaler at start: its device extensions can only be asked for at
-// device creation, and loading the driver's NGX core on every NVIDIA machine would cost start time and change the device
-// with DLSS off. So the choice applies after a restart; with DLSS not picked (off or FSR), nothing of NGX runs. FSR
-// 4's device extensions are chosen at device creation as well (vk_ffx_device_exts).
+// 1 when the scene_upscaler value v takes effect in this run: off, or this run's engine.
+int vk_upscaler_live(const char *v) {
+    return !strcmp(v, "off") || !strcmp(v, engine_value(vk_upscaler_engine()));
+}
+
+// NGX is brought up when this run's engine is DLSS (vk_upscaler_engine: picked, or on standby with the upscaler off):
+// its device extensions can only be asked for at device creation. With FSR picked nothing of NGX runs, and on a machine
+// without the DLSS library either. FSR 4's device extensions are chosen at device creation as well
+// (vk_ffx_device_exts).
 int vk_dlaa_wanted(void) {
     static int wanted = -1;
     if (wanted < 0) wanted = vk_upscaler_engine() == UPSCALER_DLSS;

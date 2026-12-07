@@ -682,6 +682,11 @@ static const char *row_scene_upscaler(void) {
         if (!strcmp(now, all[i])) cur = n;
         vals[n] = all[i], names[n] = menu_text(ids[i]), n++;
     }
+    // DLSS and off switch in play; an FSR engine, or DLSS after a start with FSR, applies after a restart
+    if (!vk_upscaler_live(now)) {
+        size_t k = strlen(note);
+        snprintf(note + k, sizeof note - k, "%s%s", k ? "; " : "", menu_text(UI_MENU_AFTER_RESTART));
+    }
     opt_choice_list("TOTK_SCENE_UPSCALER", UI_MENU_SCENE_UPSCALER, vals, names, n, UI_MENU_SCENE_UPSCALER_DESC, cur,
                     note[0] ? note : nullptr);
     return cfg_scene_upscaler();

@@ -420,9 +420,11 @@
 # limits it, its own GPU and CPU time make the game slower. An engine that cannot run here leaves the game's own scaling
 # in place. The HUD is drawn after it, at the output size, and is not touched. The present's upscaler and sharpness
 # below still scale the game image to the window. Frame generation (frame_gen) interpolates the upscaled picture with
-# fsr3 and fsr4 and stays off with dlss. Read at start. Without this line, dlaa = 1 (the older switch) means dlss.
+# fsr3 and fsr4 and stays off with dlss. Switching between off and dlss takes effect at once (with the DLSS model
+# there, a start with off keeps DLSS ready); fsr3 and fsr4, and dlss after a start with FSR, apply after a restart.
+# Without this line, dlaa = 1 (the older switch) means dlss.
 # scene_upscaler = off
-# The older DLSS switch, read only when scene_upscaler is not set: 1 is scene_upscaler = dlss.
+# The older DLSS switch, read only when scene_upscaler is not set: 1 is scene_upscaler = dlss. Takes effect at once.
 # dlaa = 0
 # The upscaling mode of the scene upscaler, DLSS or FSR: dlaa (native: the 3D scene at full size, anti-aliased
 # only), quality, balanced, performance or ultra_performance (the scene at 67, 58, 50 or 33 % of the output, scaled up by
